@@ -11,6 +11,7 @@ The goal of the project is to take the feel and gameplay of old console and arca
 | Game | Play in browser | Play on Windows / Python | Docs |
 |------|-----------------|--------------------------|------|
 | **EMBERHOLD** — isometric dungeon crawler | [Play now](games/emberhold/) | [Python version](games/emberhold/python/README.md) | [Design notes](docs/EMBERHOLD.md) |
+| **SLIPSTREAM** — isometric racing game | [Play now](games/slipstream/) | [Python version](games/slipstream/python/README.md) | [Design notes](docs/SLIPSTREAM.md) |
 
 More games will be added over time. See [Adding a game](docs/ADDING_GAMES.md) for the layout.
 
@@ -54,8 +55,18 @@ games/
       build-emberhold-exe.ps1  Builds a single EMBERHOLD.exe
       requirements.txt
       README.md
+  slipstream/
+    index.html              SLIPSTREAM for the web
+    python/                 SLIPSTREAM for Python / Windows
+      slipstream.py         The game
+      tracks_data.py        Circuit layouts
+      run-slipstream.ps1    Setup and launcher
+      build-slipstream-exe.ps1  Builds a single SLIPSTREAM.exe
+      requirements.txt
+      README.md
 docs/
   EMBERHOLD.md              Game design and how the code works
+  SLIPSTREAM.md             Racing game design and physics
   ADDING_GAMES.md           How to add a new game
 ```
 

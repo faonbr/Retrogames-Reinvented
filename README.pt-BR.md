@@ -11,6 +11,7 @@ O objetivo do projeto é levar a sensação e a jogabilidade de jogos antigos de
 | Jogo | Jogar no navegador | Jogar no Windows / Python | Documentação |
 |------|--------------------|---------------------------|--------------|
 | **EMBERHOLD** — dungeon crawler isométrico | [Jogar agora](games/emberhold/) | [Versão Python](games/emberhold/python/README.pt-BR.md) | [Notas de design](docs/EMBERHOLD.pt-BR.md) |
+| **SLIPSTREAM** — jogo de corrida isométrico | [Jogar agora](games/slipstream/) | [Versão Python](games/slipstream/python/README.pt-BR.md) | [Notas de design](docs/SLIPSTREAM.pt-BR.md) |
 
 Mais jogos serão adicionados com o tempo. Veja [Como adicionar um jogo](docs/ADDING_GAMES.pt-BR.md) para saber como o projeto é organizado.
 
@@ -54,8 +55,18 @@ games/
       build-emberhold-exe.ps1  Gera um único EMBERHOLD.exe
       requirements.txt
       README.md / README.pt-BR.md
+  slipstream/
+    index.html              SLIPSTREAM para navegador
+    python/                 SLIPSTREAM para Python / Windows
+      slipstream.py         O jogo
+      tracks_data.py        Traçados dos circuitos
+      run-slipstream.ps1    Instalação e inicializador
+      build-slipstream-exe.ps1  Gera um único SLIPSTREAM.exe
+      requirements.txt
+      README.md / README.pt-BR.md
 docs/
   EMBERHOLD.md / EMBERHOLD.pt-BR.md       Design do jogo e funcionamento do código
+  SLIPSTREAM.md / SLIPSTREAM.pt-BR.md     Design e física do jogo de corrida
   ADDING_GAMES.md / ADDING_GAMES.pt-BR.md Como adicionar um novo jogo
 ```
 

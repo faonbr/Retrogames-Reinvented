@@ -1,0 +1,1274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SLIPSTREAM</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #100e16; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas {
+    display: block;
+    max-width: 100vw;
+    max-height: 100vh;
+    width: auto;
+    height: auto;
+    aspect-ratio: 1024 / 640;
+    outline: none;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="1024" height="640" tabindex="0"></canvas>
+<script>
+/*
+  SLIPSTREAM - an isometric racing game for the web.
+  One file, no libraries. Physics, AI and track data match the Python version.
+  Controls: Left/Right (or A/D) steer, Up (or W) gas. Letting go of the gas brakes.
+  Menu: Up/Down choose, Left/Right change, Enter start. In race: Esc menu.
+  Results: Enter menu, R race again.
+  Phones and tablets: on-screen steer buttons (bottom right) and GAS.
+*/
+"use strict";
+
+// ----------------------------------------------------------------- settings --
+const W = 1024, H = 640;
+const FPS = 60;
+const PHYS_STEPS = 2;
+const DT = 1 / (FPS * PHYS_STEPS);
+
+const G = 9.81;
+const M_CAR = 800;
+const WHEELBASE = 3.4;
+const POWER = 620000;
+const ENG_MAX = 1.1 * G;
+const BRAKE_MAX = 3.0 * G;
+const KD = 0.00106;
+const KGRIP = 8.0;
+const STEER_LOW = 0.42;
+const STEER_RATE = 3.0;
+const THROTTLE_UP = 3.5;
+const THROTTLE_DOWN = 6.0;
+const AI_BRAKE = 2.6 * G;
+const AI_TOP = 92.0;
+
+const DS = 2.0;
+const HALF_TRACK = 7.5;
+const KERB_OUT = 9.0;
+const HALF_GRAVEL = 11.0;
+const K = 1.4;
+const CAR_LEN = 22, CAR_WID = 10;
+const CAR_CLEAR = 4.2;
+
+const SURFACES = {
+  track: { mu: 3.4, roll: 0.10 },
+  gravel: { mu: 2.0, roll: 1.2 },
+  grass: { mu: 1.4, roll: 2.5 },
+};
+
+const TEAMS = [
+  { name: "Crimson Works", color: [222, 52, 60] },
+  { name: "Azure Racing", color: [48, 120, 235] },
+  { name: "Verdant GP", color: [46, 182, 96] },
+  { name: "Solaris Motorsport", color: [244, 200, 52] },
+  { name: "Violet Dynamics", color: [168, 84, 226] },
+];
+const AI_NAMES = ["Ruiz", "Moreau", "Tanaka", "Schneider", "Costa", "Novak", "Hale", "Okafor", "Lindqvist"];
+const LAP_CHOICES = [3, 5, 10];
+
+const TRACK_DATA = [
+ {
+  "key": "interlagos",
+  "name": "Interlagos",
+  "country": "Brazil",
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    300,
+    0
+   ],
+   [
+    560,
+    0
+   ],
+   [
+    640,
+    40
+   ],
+   [
+    680,
+    120
+   ],
+   [
+    650,
+    200
+   ],
+   [
+    700,
+    260
+   ],
+   [
+    760,
+    300
+   ],
+   [
+    740,
+    360
+   ],
+   [
+    680,
+    380
+   ],
+   [
+    640,
+    440
+   ],
+   [
+    700,
+    520
+   ],
+   [
+    780,
+    560
+   ],
+   [
+    800,
+    640
+   ],
+   [
+    740,
+    700
+   ],
+   [
+    640,
+    690
+   ],
+   [
+    560,
+    640
+   ],
+   [
+    500,
+    560
+   ],
+   [
+    420,
+    520
+   ],
+   [
+    340,
+    560
+   ],
+   [
+    280,
+    500
+   ],
+   [
+    240,
+    400
+   ],
+   [
+    180,
+    360
+   ],
+   [
+    120,
+    300
+   ],
+   [
+    80,
+    200
+   ],
+   [
+    40,
+    120
+   ]
+  ]
+ },
+ {
+  "key": "monza",
+  "name": "Monza",
+  "country": "Italy",
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    880,
+    0
+   ],
+   [
+    940,
+    -50
+   ],
+   [
+    1000,
+    50
+   ],
+   [
+    1060,
+    -50
+   ],
+   [
+    1120,
+    0
+   ],
+   [
+    1300,
+    0
+   ],
+   [
+    1400,
+    60
+   ],
+   [
+    1440,
+    200
+   ],
+   [
+    1400,
+    350
+   ],
+   [
+    1300,
+    400
+   ],
+   [
+    1250,
+    460
+   ],
+   [
+    1300,
+    540
+   ],
+   [
+    1200,
+    600
+   ],
+   [
+    900,
+    620
+   ],
+   [
+    600,
+    600
+   ],
+   [
+    300,
+    620
+   ],
+   [
+    120,
+    560
+   ],
+   [
+    60,
+    430
+   ],
+   [
+    120,
+    300
+   ],
+   [
+    60,
+    160
+   ],
+   [
+    0,
+    60
+   ]
+  ]
+ },
+ {
+  "key": "suzuka",
+  "name": "Suzuka",
+  "country": "Japan",
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    400,
+    0
+   ],
+   [
+    520,
+    80
+   ],
+   [
+    560,
+    200
+   ],
+   [
+    500,
+    300
+   ],
+   [
+    560,
+    420
+   ],
+   [
+    700,
+    460
+   ],
+   [
+    800,
+    400
+   ],
+   [
+    860,
+    300
+   ],
+   [
+    960,
+    260
+   ],
+   [
+    1040,
+    340
+   ],
+   [
+    1000,
+    460
+   ],
+   [
+    880,
+    520
+   ],
+   [
+    760,
+    620
+   ],
+   [
+    600,
+    700
+   ],
+   [
+    420,
+    660
+   ],
+   [
+    300,
+    560
+   ],
+   [
+    200,
+    600
+   ],
+   [
+    80,
+    540
+   ],
+   [
+    40,
+    400
+   ],
+   [
+    120,
+    300
+   ],
+   [
+    60,
+    180
+   ],
+   [
+    0,
+    80
+   ]
+  ]
+ },
+ {
+  "key": "silverstone",
+  "name": "Silverstone",
+  "country": "United Kingdom",
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    800,
+    0
+   ],
+   [
+    880,
+    30
+   ],
+   [
+    920,
+    110
+   ],
+   [
+    880,
+    200
+   ],
+   [
+    960,
+    260
+   ],
+   [
+    1060,
+    220
+   ],
+   [
+    1140,
+    300
+   ],
+   [
+    1100,
+    400
+   ],
+   [
+    980,
+    440
+   ],
+   [
+    900,
+    520
+   ],
+   [
+    780,
+    540
+   ],
+   [
+    640,
+    600
+   ],
+   [
+    520,
+    540
+   ],
+   [
+    420,
+    600
+   ],
+   [
+    260,
+    560
+   ],
+   [
+    140,
+    480
+   ],
+   [
+    160,
+    380
+   ],
+   [
+    60,
+    300
+   ],
+   [
+    20,
+    180
+   ],
+   [
+    0,
+    80
+   ]
+  ]
+ }
+];
+
+const BG = "#100e16", GRASS = "rgb(58,132,62)", GRAVEL_C = "rgb(182,156,116)", ASPHALT = "rgb(62,64,70)";
+const KERB_RED = "rgb(214,44,48)", KERB_WHITE = "rgb(240,240,240)";
+const TEXT = "rgb(238,232,220)", MUTED = "rgb(150,142,166)", GOLD = "rgb(240,189,90)";
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+// ------------------------------------------------------------------ helpers --
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+
+function catmullClosed(points, perSeg = 14) {
+  const n = points.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = points[(i - 1 + n) % n], p1 = points[i];
+    const p2 = points[(i + 1) % n], p3 = points[(i + 2) % n];
+    for (let k = 0; k < perSeg; k++) {
+      const t = k / perSeg, t2 = t * t, t3 = t2 * t;
+      const comp = [0, 1].map(c =>
+        0.5 * ((2 * p1[c]) + (-p0[c] + p2[c]) * t
+          + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t2
+          + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t3));
+      out.push([comp[0], comp[1]]);
+    }
+  }
+  return out;
+}
+
+function resampleClosed(pts, step) {
+  const m = pts.length, segs = [];
+  let total = 0;
+  for (let i = 0; i < m; i++) {
+    const a = pts[i], b = pts[(i + 1) % m];
+    const ln = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    segs.push({ a, b, ln, s0: total });
+    total += ln;
+  }
+  const n = Math.max(16, Math.round(total / step));
+  const out = [];
+  let j = 0;
+  for (let k = 0; k < n; k++) {
+    const s = k * total / n;
+    while (j < segs.length - 1 && segs[j].s0 + segs[j].ln < s) j++;
+    const { a, b, ln, s0 } = segs[j];
+    const t = ln > 0 ? (s - s0) / ln : 0;
+    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+  }
+  return { pts: out, ds: total / n };
+}
+
+function isoPoint(x, y, cam) {
+  const dx = x - cam[0], dy = y - cam[1];
+  return [W / 2 + (dx - dy) * K, H / 2 + (dx + dy) * K * 0.5];
+}
+
+function isoDir(fx, fy) {
+  return Math.atan2((fx + fy) * K * 0.5, (fx - fy) * K);
+}
+
+function fmtTime(t) {
+  if (t === null || t === undefined || t < 0) return "--:--.---";
+  const m = Math.floor(t / 60), s = t - m * 60;
+  return `${m}:${s.toFixed(3).padStart(6, "0")}`;
+}
+
+// -------------------------------------------------------------------- track --
+class Track {
+  constructor(data) {
+    this.key = data.key;
+    this.name = data.name;
+    this.country = data.country;
+    const dense = catmullClosed(data.points);
+    const r = resampleClosed(dense, DS);
+    const pts = r.pts;
+    this.ds = r.ds;
+    this.n = pts.length;
+    this.length = this.n * this.ds;
+    this.xs = pts.map(p => p[0]);
+    this.ys = pts.map(p => p[1]);
+
+    const n = this.n;
+    this.nx = new Array(n); this.ny = new Array(n);
+    const heads = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = (i - 1 + n) % n, b = (i + 1) % n;
+      let tx = this.xs[b] - this.xs[a], ty = this.ys[b] - this.ys[a];
+      const ln = Math.hypot(tx, ty) || 1;
+      tx /= ln; ty /= ln;
+      this.nx[i] = -ty; this.ny[i] = tx;
+      heads[i] = Math.atan2(ty, tx);
+    }
+    const rawK = new Array(n);
+    for (let i = 0; i < n; i++) {
+      let d = heads[(i + 1) % n] - heads[(i - 1 + n) % n];
+      d = ((d + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+      rawK[i] = d / (2 * this.ds);
+    }
+    this.kappa = new Array(n);
+    for (let i = 0; i < n; i++) {
+      let sum = 0;
+      for (let k = -2; k <= 2; k++) sum += rawK[(i + k + n * 4) % n];
+      this.kappa[i] = sum / 5;
+    }
+
+    const mu = SURFACES.track.mu * G;
+    const v = this.kappa.map(k => Math.min(AI_TOP, Math.sqrt(mu * 0.9 / Math.max(Math.abs(k), 1e-4))));
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = n - 1; i >= 0; i--) {
+        const j = (i + 1) % n;
+        v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * AI_BRAKE * this.ds));
+      }
+    }
+    this.profile = v;
+    this.buildMinimap();
+  }
+
+  nearest(x, y, hint = null, win = 30) {
+    const n = this.n;
+    let best = 0, bd = Infinity;
+    const test = i => {
+      const d = (this.xs[i] - x) ** 2 + (this.ys[i] - y) ** 2;
+      if (d < bd) { bd = d; best = i; }
+    };
+    if (hint === null) { for (let i = 0; i < n; i++) test(i); }
+    else { for (let k = -win; k <= win; k++) test((hint + k + n * 4) % n); }
+    const lat = (x - this.xs[best]) * this.nx[best] + (y - this.ys[best]) * this.ny[best];
+    return [best, lat];
+  }
+
+  buildMinimap() {
+    const xs = this.xs, ys = this.ys;
+    this.minx = Math.min(...xs); this.maxx = Math.max(...xs);
+    this.miny = Math.min(...ys); this.maxy = Math.max(...ys);
+    this.mmW = 240; this.mmH = 170;
+    const bw = this.maxx - this.minx, bh = this.maxy - this.miny;
+    this.mmScale = Math.min((this.mmW - 16) / bw, (this.mmH - 16) / bh);
+    this.mmOx = (this.mmW - bw * this.mmScale) / 2;
+    this.mmOy = (this.mmH - bh * this.mmScale) / 2;
+    const c = document.createElement("canvas");
+    c.width = this.mmW; c.height = this.mmH;
+    const g = c.getContext("2d");
+    g.fillStyle = "rgba(10,9,16,0.75)";
+    g.fillRect(0, 0, this.mmW, this.mmH);
+    const pts = [];
+    for (let i = 0; i <= this.n; i++) {
+      const k = i % this.n;
+      pts.push(this.minimapXY(xs[k], ys[k]));
+    }
+    g.lineJoin = "round";
+    const path = () => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); };
+    path(); g.strokeStyle = "rgb(90,90,96)"; g.lineWidth = 6; g.stroke();
+    path(); g.strokeStyle = "rgb(235,235,240)"; g.lineWidth = 2; g.stroke();
+    const s = pts[0];
+    g.beginPath(); g.moveTo(s[0] - 5, s[1] + 2); g.lineTo(s[0] + 5, s[1] - 2);
+    g.strokeStyle = "#fff"; g.lineWidth = 3; g.stroke();
+    this.mmCanvas = c;
+  }
+
+  minimapXY(x, y) {
+    return [this.mmOx + (x - this.minx) * this.mmScale, this.mmOy + (this.maxy - y) * this.mmScale];
+  }
+
+  gridPose(slot) {
+    const back = 10 + slot * 8;
+    const idx = (this.n - Math.floor(back / this.ds) + this.n * 4) % this.n;
+    const side = slot % 2 === 0 ? 2.4 : -2.4;
+    const x = this.xs[idx] + this.nx[idx] * side;
+    const y = this.ys[idx] + this.ny[idx] * side;
+    const j = (idx + 1) % this.n;
+    const heading = Math.atan2(this.ys[j] - this.ys[idx], this.xs[j] - this.xs[idx]);
+    return { x, y, heading, idx };
+  }
+}
+
+const TRACK_OBJECTS = TRACK_DATA.map(t => new Track(t));
+
+// --------------------------------------------------------------------- cars --
+class Car {
+  constructor(track, slot, team, name, isPlayer) {
+    this.team = team;
+    this.name = name;
+    this.isPlayer = isPlayer;
+    this.skill = isPlayer ? 1.0 : 0.95 + Math.random() * 0.05;
+    this.offset = isPlayer ? 0 : (Math.random() * 5 - 2.5);
+    const g = track.gridPose(slot);
+    this.x = g.x; this.y = g.y; this.h = g.heading;
+    this.vx = 0; this.vy = 0;
+    this.steer = 0; this.steerTarget = 0;
+    this.throttle = 0; this.throttleTarget = 0;
+    this.idx = g.idx;
+    this.lap = 0;
+    this.lapStart = 0;
+    this.lapTimes = [];
+    this.best = null;
+    this.finished = false;
+    this.finishTime = null;
+    this.surface = "track";
+    this.braking = false;
+    this.completedLap = false;
+  }
+  get color() { return TEAMS[this.team].color; }
+  get speed() { return Math.hypot(this.vx, this.vy); }
+  progress(track) { return this.lap * track.length + this.idx * track.ds; }
+}
+
+const steerLimit = v => STEER_LOW / (1 + v / 35);
+
+function physicsStep(car, track, raceStarted) {
+  const d = car.steerTarget - car.steer;
+  const m = STEER_RATE * DT;
+  car.steer += clamp(d, -m, m);
+  const tgt = raceStarted ? car.throttleTarget : 0;
+  if (tgt > car.throttle) car.throttle = Math.min(tgt, car.throttle + THROTTLE_UP * DT);
+  else car.throttle = Math.max(tgt, car.throttle - THROTTLE_DOWN * DT);
+
+  const [idx, lat] = track.nearest(car.x, car.y, car.idx);
+  updateLap(car, track, idx);
+  const al = Math.abs(lat);
+  const surface = al <= HALF_TRACK ? "track" : al <= HALF_GRAVEL ? "gravel" : "grass";
+  car.surface = surface;
+  const s = SURFACES[surface];
+  const mu = s.mu * G;
+
+  const fx = Math.cos(car.h), fy = Math.sin(car.h);
+  const rx = -fy, ry = fx;
+  const vL = car.vx * fx + car.vy * fy;
+  const vT = car.vx * rx + car.vy * ry;
+
+  let aL = car.throttle * Math.min(ENG_MAX, POWER / (M_CAR * Math.max(vL, 8)));
+  car.braking = false;
+  if (vL > 0.3) {
+    const brake = (1 - car.throttle) * BRAKE_MAX;
+    if (brake > 0.5) car.braking = true;
+    aL -= brake + s.roll;
+  }
+  aL -= KD * vL * Math.abs(vL);
+  aL = clamp(aL, -mu, mu);
+
+  const budget = Math.sqrt(Math.max(0, mu * mu - aL * aL));
+  const aT = clamp(-KGRIP * vT, -budget, budget);
+
+  car.h += vL * Math.tan(car.steer) / WHEELBASE * DT;
+  car.vx += (aL * fx + aT * rx) * DT;
+  car.vy += (aL * fy + aT * ry) * DT;
+  car.x += car.vx * DT;
+  car.y += car.vy * DT;
+
+  const fwd = car.vx * Math.cos(car.h) + car.vy * Math.sin(car.h);
+  if (fwd < 0 && Math.hypot(car.vx, car.vy) < 1.0) { car.vx = 0; car.vy = 0; }
+}
+
+function updateLap(car, track, newIdx) {
+  const n = track.n;
+  if (car.idx > 0.75 * n && newIdx < 0.25 * n) {
+    car.lap += 1;
+    car.completedLap = true;
+  } else if (car.idx < 0.25 * n && newIdx > 0.75 * n) {
+    car.lap = Math.max(0, car.lap - 1);
+  }
+  car.idx = newIdx;
+}
+
+function aiControl(car, track, raceStarted) {
+  if (car.finished || !raceStarted) {
+    car.throttleTarget = 0;
+    car.steerTarget = 0;
+    return;
+  }
+  const v = car.speed;
+  const target = track.profile[car.idx] * car.skill;
+  car.throttleTarget = v < target ? 1 : 0;
+
+  const lookahead = Math.max(6, 0.25 * v + 5);
+  const j = (car.idx + Math.floor(lookahead / track.ds)) % track.n;
+  const px = track.xs[j] + track.nx[j] * car.offset;
+  const py = track.ys[j] + track.ny[j] * car.offset;
+  const dx = px - car.x, dy = py - car.y;
+  const fx = Math.cos(car.h), fy = Math.sin(car.h);
+  const cross = fx * dy - fy * dx;
+  const dot = fx * dx + fy * dy;
+  const alpha = Math.atan2(cross, dot);
+  const delta = Math.atan2(2 * WHEELBASE * Math.sin(alpha), lookahead);
+  const lim = steerLimit(v);
+  car.steerTarget = clamp(delta, -lim, lim);
+}
+
+function collide(cars) {
+  for (let i = 0; i < cars.length; i++) {
+    const a = cars[i];
+    for (let j = i + 1; j < cars.length; j++) {
+      const b = cars[j];
+      const dx = a.x - b.x, dy = a.y - b.y;
+      const d = Math.hypot(dx, dy);
+      if (d >= CAR_CLEAR || d < 1e-3) continue;
+      const nx = dx / d, ny = dy / d;
+      const overlap = CAR_CLEAR - d;
+      a.x += nx * overlap / 2; a.y += ny * overlap / 2;
+      b.x -= nx * overlap / 2; b.y -= ny * overlap / 2;
+      const rv = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+      if (rv < 0) {
+        a.vx -= nx * rv * 0.6; a.vy -= ny * rv * 0.6;
+        b.vx += nx * rv * 0.6; b.vy += ny * rv * 0.6;
+      }
+    }
+  }
+}
+
+// --------------------------------------------------------------------- race --
+const COUNTDOWN_START = -4.0;
+
+class Race {
+  constructor(track, laps, playerTeam) {
+    this.track = track;
+    this.laps = laps;
+    this.t = COUNTDOWN_START;
+    this.started = false;
+    this.finishOrder = [];
+    this.playerDoneAt = null;
+    this.resultsReady = false;
+
+    const drivers = [];
+    for (let team = 0; team < TEAMS.length; team++) {
+      if (team === playerTeam) {
+        drivers.push({ team, name: "You", isPlayer: true });
+        drivers.push({ team, name: AI_NAMES[0], isPlayer: false });
+      } else {
+        drivers.push({ team, name: null, isPlayer: false });
+        drivers.push({ team, name: null, isPlayer: false });
+      }
+    }
+    const names = AI_NAMES.slice(1);
+    let k = 0;
+    for (const d of drivers) if (d.name === null) d.name = names[k++];
+    for (let i = drivers.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [drivers[i], drivers[j]] = [drivers[j], drivers[i]];
+    }
+    this.cars = drivers.map((d, slot) => new Car(track, slot, d.team, d.name, d.isPlayer));
+    this.player = this.cars.find(c => c.isPlayer);
+    this.cam = [this.player.x, this.player.y];
+    this.touchLeft = false; this.touchRight = false; this.touchGas = false;
+  }
+
+  update(frameDt, steerInput, gasInput) {
+    const p = this.player;
+    const lim = steerLimit(p.speed);
+    p.steerTarget = steerInput < 0 ? -lim : steerInput > 0 ? lim : 0;
+    p.throttleTarget = gasInput && !p.finished ? 1 : 0;
+
+    for (let s = 0; s < PHYS_STEPS; s++) {
+      this.t += DT;
+      if (!this.started && this.t >= 0) {
+        this.started = true;
+        for (const c of this.cars) c.lapStart = 0;
+      }
+      for (const c of this.cars) {
+        if (!c.isPlayer) aiControl(c, this.track, this.started);
+        physicsStep(c, this.track, this.started);
+        if (c.finished) c.steerTarget = 0;
+      }
+      collide(this.cars);
+      for (const c of this.cars) this.checkLap(c);
+    }
+
+    const f = Math.min(1, frameDt * 6);
+    this.cam[0] += (p.x - this.cam[0]) * f;
+    this.cam[1] += (p.y - this.cam[1]) * f;
+
+    if (this.playerDoneAt !== null && !this.resultsReady) {
+      const everyone = this.cars.every(c => c.finished);
+      if (everyone || this.t - this.playerDoneAt > 30) this.resultsReady = true;
+    }
+  }
+
+  checkLap(car) {
+    if (!car.completedLap) return;
+    car.completedLap = false;
+    if (car.lap === 1) { car.lapStart = this.t; return; }
+    const lapTime = this.t - car.lapStart;
+    car.lapStart = this.t;
+    car.lapTimes.push(lapTime);
+    if (car.best === null || lapTime < car.best) car.best = lapTime;
+    if (car.lap - 1 >= this.laps && !car.finished) {
+      car.finished = true;
+      car.finishTime = this.t;
+      this.finishOrder.push(car);
+      if (car.isPlayer) this.playerDoneAt = this.t;
+    }
+  }
+
+  standings() {
+    const done = [...this.finishOrder].sort((a, b) => a.finishTime - b.finishTime);
+    const rest = this.cars.filter(c => !c.finished).sort((a, b) => b.progress(this.track) - a.progress(this.track));
+    return done.concat(rest);
+  }
+
+  position(car) {
+    if (car.finished) return this.standings().indexOf(car) + 1;
+    const ranked = [...this.cars].sort((a, b) => b.progress(this.track) - a.progress(this.track));
+    return ranked.indexOf(car) + 1;
+  }
+}
+
+// ------------------------------------------------------------------ drawing --
+function text(str, x, y, size, color, align = "left", baseline = "alphabetic", weight = "") {
+  ctx.font = `${weight} ${size}px "Segoe UI", Arial, sans-serif`.trim();
+  ctx.textAlign = align;
+  ctx.textBaseline = baseline;
+  ctx.fillStyle = color;
+  ctx.fillText(str, x, y);
+  return ctx.measureText(str).width;
+}
+
+function poly(points, color) {
+  ctx.beginPath();
+  ctx.moveTo(points[0][0], points[0][1]);
+  for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function drawTrack(track, cam, centerIdx) {
+  const span = 280, n = track.n;
+  const idxs = [];
+  for (let k = -span; k <= span; k++) idxs.push((centerIdx + k + n * 4) % n);
+  const edge = (i, r) => isoPoint(track.xs[i] + track.nx[i] * r, track.ys[i] + track.ny[i] * r, cam);
+
+  ctx.fillStyle = rgb([58, 132, 62]);
+  ctx.fillRect(0, 0, W, H);
+
+  for (let k = 0; k < idxs.length - 1; k++) {
+    const i = idxs[k], j = idxs[k + 1];
+    for (const sg of [1, -1]) {
+      poly([edge(i, sg * HALF_GRAVEL), edge(j, sg * HALF_GRAVEL), edge(j, 0), edge(i, 0)], GRAVEL_C);
+    }
+  }
+  for (let k = 0; k < idxs.length - 1; k++) {
+    const i = idxs[k], j = idxs[k + 1];
+    const col = Math.floor(i / 5) % 2 === 0 ? KERB_RED : KERB_WHITE;
+    for (const sg of [1, -1]) {
+      poly([edge(i, sg * KERB_OUT), edge(j, sg * KERB_OUT), edge(j, sg * HALF_TRACK), edge(i, sg * HALF_TRACK)], col);
+    }
+  }
+  for (let k = 0; k < idxs.length - 1; k++) {
+    const i = idxs[k], j = idxs[k + 1];
+    poly([edge(i, HALF_TRACK), edge(j, HALF_TRACK), edge(j, -HALF_TRACK), edge(i, -HALF_TRACK)], ASPHALT);
+  }
+  const a = edge(0, HALF_TRACK), b = edge(0, -HALF_TRACK);
+  ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+  ctx.strokeStyle = "#fafafa"; ctx.lineWidth = 4; ctx.stroke();
+}
+
+function drawCar(car, cam) {
+  const [sx, sy] = isoPoint(car.x, car.y, cam);
+  if (sx < -60 || sx > W + 60 || sy < -60 || sy > H + 60) return;
+  const ang = isoDir(Math.cos(car.h), Math.sin(car.h));
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+  const p = (u, v) => [sx + u * ca - v * sa, sy + u * sa + v * ca];
+  const L = CAR_LEN / 2, Wd = CAR_WID / 2;
+
+  ctx.fillStyle = "rgba(0,0,0,0.35)";
+  ctx.beginPath(); ctx.ellipse(sx, sy, 16, 9, 0, 0, Math.PI * 2); ctx.fill();
+
+  if (car.isPlayer) {
+    ctx.beginPath(); ctx.arc(sx, sy, 15, 0, Math.PI * 2);
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+    text("YOU", sx, sy - 20, 13, "#fff", "center", "bottom", "bold");
+  }
+
+  poly([p(L, 0), p(L * 0.4, Wd), p(-L * 0.5, Wd * 0.85), p(-L, Wd * 0.7),
+        p(-L, -Wd * 0.7), p(-L * 0.5, -Wd * 0.85), p(L * 0.4, -Wd)], rgb(car.color));
+  ctx.lineWidth = 1; ctx.strokeStyle = "rgb(20,18,24)";
+  ctx.stroke();
+  ctx.strokeStyle = "rgb(20,20,20)"; ctx.lineWidth = 3;
+  for (const u of [L * 0.55, -L * 0.6]) for (const v of [Wd + 1, -Wd - 1]) {
+    const a = p(u + 1.5, v), b = p(u - 1.5, v);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+  }
+  const c = p(-1, 0);
+  ctx.fillStyle = "rgb(24,22,30)";
+  ctx.beginPath(); ctx.arc(c[0], c[1], 2, 0, Math.PI * 2); ctx.fill();
+  const r1 = p(-L - 1, Wd + 1), r2 = p(-L - 1, -Wd - 1);
+  ctx.strokeStyle = "rgb(30,30,34)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(r1[0], r1[1]); ctx.lineTo(r2[0], r2[1]); ctx.stroke();
+  if (car.braking) {
+    for (const v of [Wd * 0.6, -Wd * 0.6]) {
+      const q = p(-L - 0.5, v);
+      ctx.fillStyle = "rgb(255,60,50)";
+      ctx.beginPath(); ctx.arc(q[0], q[1], 3, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+}
+
+function drawMinimap(race) {
+  const track = race.track;
+  const ox = W - track.mmW - 14, oy = 14;
+  ctx.drawImage(track.mmCanvas, ox, oy);
+  for (const c of race.cars) {
+    const [mx, my] = track.minimapXY(c.x, c.y);
+    const x = ox + clamp(mx, 5, track.mmW - 5), y = oy + clamp(my, 5, track.mmH - 5);
+    if (c.isPlayer) {
+      ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fillStyle = rgb(c.color); ctx.fill();
+    } else {
+      ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fillStyle = rgb(c.color); ctx.fill();
+      ctx.strokeStyle = "rgb(10,10,12)"; ctx.lineWidth = 1; ctx.stroke();
+    }
+  }
+}
+
+function fillRoundRect(x, y, w, h, r, color) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function drawHud(race) {
+  const p = race.player, track = race.track;
+  const pos = race.position(p);
+  text(`${track.name}  -  ${track.country}`, 16, 26, 18, TEXT, "left", "alphabetic", "bold");
+  const lapShow = Math.min(Math.max(p.lap, 1), race.laps);
+  text(`LAP ${lapShow} / ${race.laps}`, 16, 58, 30, GOLD, "left", "alphabetic", "bold");
+  text(`POSITION ${pos} / ${race.cars.length}`, 16, 92, 26, TEXT, "left", "alphabetic", "bold");
+  const cur = race.started && p.lap >= 1 ? race.t - p.lapStart : 0;
+  text(`Lap time  ${fmtTime(cur)}`, 16, 124, 18, TEXT);
+  text(`Best lap  ${p.best !== null ? fmtTime(p.best) : "--:--.---"}`, 16, 148, 18, MUTED);
+  if (p.lapTimes.length) text(`Last lap  ${fmtTime(p.lapTimes[p.lapTimes.length - 1])}`, 16, 172, 18, MUTED);
+
+  const kmh = Math.trunc(p.speed * 3.6);
+  const gear = Math.min(8, 1 + Math.trunc(kmh / 42));
+  const numW = text(`${kmh}`, 16, H - 22, 96, TEXT, "left", "alphabetic", "bold");
+  text("km/h", 16 + numW + 8, H - 26, 22, MUTED);
+  const bx = 300;
+  text("GAS", bx, H - 114, 20, MUTED);
+  fillRoundRect(bx, H - 106, 120, 12, 4, "rgb(40,36,52)");
+  fillRoundRect(bx, H - 106, Math.max(0, 120 * p.throttle), 12, 4, "rgb(80,220,110)");
+  text("BRAKE", bx, H - 78, 20, MUTED);
+  fillRoundRect(bx, H - 70, 120, 12, 4, "rgb(40,36,52)");
+  if (p.braking) fillRoundRect(bx, H - 70, 120, 12, 4, "rgb(235,70,60)");
+  text(`GEAR ${gear}`, bx + 136, H - 66, 26, GOLD, "left", "alphabetic", "bold");
+  if (p.surface !== "track") text(p.surface.toUpperCase() + "!", bx, H - 140, 26, "rgb(255,120,90)", "left", "alphabetic", "bold");
+
+  drawMinimap(race);
+  text("Left/Right steer   Up gas   no gas = brake   Esc menu", W / 2, H - 14, 16, MUTED, "center");
+}
+
+function drawLights(race) {
+  if (race.t > 0.6) return;
+  const cx = W / 2, top = 60;
+  fillRoundRect(cx - 110, top, 220, 56, 8, "rgb(18,16,22)");
+  for (let i = 0; i < 5; i++) {
+    const lit = race.t >= -3.6 + i * 0.6 && race.t < 0;
+    ctx.beginPath();
+    ctx.arc(cx - 80 + i * 40, top + 28, 13, 0, Math.PI * 2);
+    ctx.fillStyle = lit ? "rgb(235,40,40)" : "rgb(60,24,26)";
+    ctx.fill();
+  }
+  if (race.started && race.t > 0) text("GO!", cx, top + 100, 40, "rgb(110,240,130)", "center", "alphabetic", "bold");
+}
+
+function drawTouchControls(race) {
+  if (!touchUI || !race) return;
+  const btn = (x, y, r, label, on) => {
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = on ? "rgba(240,189,90,0.55)" : "rgba(20,18,28,0.45)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(240,230,210,0.6)"; ctx.lineWidth = 3; ctx.stroke();
+    text(label, x, y + 8, 26, "rgba(250,240,220,0.95)", "center", "alphabetic", "bold");
+  };
+  btn(TOUCH.left.x, TOUCH.left.y, TOUCH.left.r, "<", race.touchLeft);
+  btn(TOUCH.right.x, TOUCH.right.y, TOUCH.right.r, ">", race.touchRight);
+  btn(TOUCH.gas.x, TOUCH.gas.y, TOUCH.gas.r, "GAS", race.touchGas);
+}
+
+function drawResults(race) {
+  ctx.fillStyle = "rgba(0,0,0,0.68)";
+  ctx.fillRect(0, 0, W, H);
+  text("RACE RESULT", W / 2, 80, 64, GOLD, "center", "alphabetic", "bold");
+  text(`${race.track.name} - ${race.laps} laps`, W / 2, 130, 20, MUTED, "center");
+  let y = 170;
+  race.standings().forEach((c, k) => {
+    const x = W / 2 - 360;
+    fillRoundRect(x, y - 6, 720, 30, 6, c.isPlayer ? "rgb(60,52,30)" : "rgb(30,26,40)");
+    ctx.fillStyle = rgb(c.color); ctx.fillRect(x, y - 6, 8, 30);
+    text(String(k + 1), x + 22, y + 15, 20, TEXT, "center", "alphabetic", "bold");
+    text(c.name, x + 52, y + 15, 20, c.isPlayer ? GOLD : TEXT, "left", "alphabetic", "bold");
+    text(TEAMS[c.team].name, x + 260, y + 15, 15, MUTED);
+    text(c.finished ? fmtTime(c.finishTime) : "DNF", x + 610, y + 15, 20, TEXT, "right", "alphabetic", "bold");
+    text(`best ${c.best !== null ? fmtTime(c.best) : "--:--.---"}`, x + 708, y + 15, 14, MUTED, "right");
+    y += 36;
+  });
+  text("ENTER: menu     R: race again", W / 2, H - 40, 20, TEXT, "center");
+}
+
+function drawMenu(m) {
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, W, H);
+  text("SLIPSTREAM", W / 2, 110, 96, GOLD, "center", "alphabetic", "bold");
+  text("An isometric grand prix. Ten cars, five teams, one wheel.", W / 2, 160, 20, MUTED, "center");
+  const track = TRACK_OBJECTS[m.track];
+  const rows = [
+    ["Circuit", `${track.name} (${track.country})`],
+    ["Team", TEAMS[m.team].name],
+    ["Laps", String(LAP_CHOICES[m.laps])],
+    ["Start race", ""],
+  ];
+  let y = 230;
+  rows.forEach(([label, value], k) => {
+    const sel = k === m.row;
+    fillRoundRect(50, y - 22, 430, 52, 10, sel ? "rgb(48,40,62)" : "rgb(28,24,38)");
+    if (sel) {
+      ctx.strokeStyle = GOLD; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(50, y - 22, 430, 52, 10) : ctx.rect(50, y - 22, 430, 52);
+      ctx.stroke();
+    }
+    text(label, 68, y + 5, 20, MUTED, "left", "alphabetic", "bold");
+    if (value) text(`<  ${value}  >`, 462, y + 6, 26, TEXT, "right", "alphabetic", "bold");
+    y += 70;
+  });
+  TEAMS.forEach((t, i) => {
+    fillRoundRect(50 + i * 92, 540, 80, 18, 4, rgb(t.color));
+    if (i === m.team) {
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.rect(50 + i * 92, 540, 80, 18); ctx.stroke();
+    }
+  });
+  const big = 2;
+  ctx.drawImage(track.mmCanvas, 520, 220, track.mmW * big, track.mmH * big);
+  text(`Length about ${(track.length / 1000).toFixed(2)} km`, 520, 220 + track.mmH * big + 22, 16, MUTED);
+  text("Up/Down choose   Left/Right change   Enter start", W / 2, H - 22, 16, MUTED, "center");
+}
+
+// ------------------------------------------------------------ input & loop --
+const keys = new Set();
+const touch = { left: false, right: false, gas: false };
+const TOUCH = {
+  left: { x: 770, y: 560, r: 44 },
+  right: { x: 850, y: 560, r: 44 },
+  gas: { x: 950, y: 560, r: 50 },
+};
+let touchUI = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || matchMedia("(pointer: coarse)").matches;
+
+const menu = { row: 0, track: 0, team: 0, laps: 0 };
+let state = "menu";
+let race = null;
+
+function startRace() {
+  race = new Race(TRACK_OBJECTS[menu.track], LAP_CHOICES[menu.laps], menu.team);
+  state = "race";
+}
+
+function menuKey(code) {
+  if (code === "ArrowUp") menu.row = (menu.row + 3) % 4;
+  else if (code === "ArrowDown") menu.row = (menu.row + 1) % 4;
+  else if (code === "ArrowLeft" || code === "ArrowRight") {
+    const d = code === "ArrowLeft" ? -1 : 1;
+    if (menu.row === 0) menu.track = (menu.track + d + TRACK_OBJECTS.length) % TRACK_OBJECTS.length;
+    else if (menu.row === 1) menu.team = (menu.team + d + TEAMS.length) % TEAMS.length;
+    else if (menu.row === 2) menu.laps = (menu.laps + d + LAP_CHOICES.length) % LAP_CHOICES.length;
+  } else if (code === "Enter" || code === "NumpadEnter" || code === "Space") startRace();
+}
+
+const PREVENT = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"]);
+window.addEventListener("keydown", e => {
+  if (PREVENT.has(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  keys.add(e.code);
+  if (state === "menu") { menuKey(e.code); return; }
+  if (state === "race") { if (e.code === "Escape") state = "menu"; return; }
+  if (state === "results") {
+    if (e.code === "Enter" || e.code === "NumpadEnter") state = "menu";
+    else if (e.code === "KeyR") startRace();
+    else if (e.code === "Escape") state = "menu";
+  }
+});
+window.addEventListener("keyup", e => keys.delete(e.code));
+window.addEventListener("blur", () => keys.clear());
+
+function canvasPoint(e) {
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX - r.left) * canvas.width / r.width, (e.clientY - r.top) * canvas.height / r.height];
+}
+const inCircle = (x, y, c, pad = 1) => Math.hypot(x - c.x, y - c.y) < c.r * pad;
+
+function pointerAt(e, down) {
+  const [x, y] = canvasPoint(e);
+  if (e.pointerType === "touch") touchUI = true;
+  if (state === "menu") {
+    if (!down) return;
+    const row = Math.floor((y - 208) / 70);
+    if (x >= 50 && x <= 480 && row >= 0 && row < 4 && y >= 208 + row * 70 && y <= 260 + row * 70) {
+      menu.row = row;
+      if (row === 3) startRace();
+      else menuKey("ArrowRight");
+    }
+    return;
+  }
+  if (state === "results") { if (down) state = "menu"; return; }
+  if (!race) return;
+  if (!down) return;
+  if (inCircle(x, y, TOUCH.left)) touch.left = true;
+  if (inCircle(x, y, TOUCH.right)) touch.right = true;
+  if (inCircle(x, y, TOUCH.gas)) touch.gas = true;
+}
+
+canvas.addEventListener("pointerdown", e => {
+  e.preventDefault();
+  canvas.focus();
+  pointerAt(e, true);
+  if (state === "race" && race) {
+    const [x, y] = canvasPoint(e);
+    if (x > W - 260 && y < 200) { state = "menu"; return; }
+  }
+  state === "race" && touchUI && updateTouchFromEvent(e, true);
+});
+canvas.addEventListener("pointermove", e => { if (state === "race" && touchUI) updateTouchFromEvent(e, e.buttons > 0); });
+const release = e => { if (state === "race") updateTouchFromEvent(e, false, true); };
+canvas.addEventListener("pointerup", release);
+canvas.addEventListener("pointercancel", release);
+canvas.addEventListener("pointerleave", release);
+
+// Each finger/pointer only holds the buttons it is touching.
+const pressed = new Map();
+function updateTouchFromEvent(e, down, ending = false) {
+  if (ending) pressed.delete(e.pointerId); else if (down) {
+    const [x, y] = canvasPoint(e);
+    pressed.set(e.pointerId, [x, y]);
+  }
+  touch.left = touch.right = touch.gas = false;
+  for (const [x, y] of pressed.values()) {
+    if (inCircle(x, y, TOUCH.left, 1.2)) touch.left = true;
+    if (inCircle(x, y, TOUCH.right, 1.2)) touch.right = true;
+    if (inCircle(x, y, TOUCH.gas, 1.2)) touch.gas = true;
+  }
+}
+
+canvas.addEventListener("click", () => canvas.focus());
+
+function readSteer() {
+  const left = keys.has("ArrowLeft") || keys.has("KeyA") || touch.left;
+  const right = keys.has("ArrowRight") || keys.has("KeyD") || touch.right;
+  return (right ? 1 : 0) - (left ? 1 : 0);
+}
+function readGas() {
+  return keys.has("ArrowUp") || keys.has("KeyW") || touch.gas;
+}
+
+// The race runs on a fixed 60 Hz clock, so it plays at the same speed on any screen.
+const STEP = 1 / FPS;
+let last = performance.now();
+let acc = 0;
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.25);
+  last = now;
+  if (state === "menu") {
+    drawMenu(menu);
+    acc = 0;
+  } else if (state === "race" || state === "results") {
+    if (state === "race") {
+      race.touchLeft = touch.left; race.touchRight = touch.right; race.touchGas = touch.gas;
+      acc += dt;
+      let steps = 0;
+      while (acc >= STEP && steps < 6 && state === "race") {
+        race.update(STEP, readSteer(), readGas());
+        acc -= STEP;
+        steps++;
+        if (race.resultsReady) state = "results";
+      }
+    }
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, W, H);
+    drawTrack(race.track, race.cam, race.player.idx);
+    const sorted = [...race.cars].sort((a, b) => isoPoint(a.x, a.y, race.cam)[1] - isoPoint(b.x, b.y, race.cam)[1]);
+    for (const c of sorted) drawCar(c, race.cam);
+    drawLights(race);
+    drawHud(race);
+    drawTouchControls(race);
+    if (state === "results") drawResults(race);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+canvas.focus();
+</script>
+</body>
+</html>
