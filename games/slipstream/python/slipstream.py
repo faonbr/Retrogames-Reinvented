@@ -35,12 +35,14 @@ AI_BRAKE = 2.6 * G             # AI's planned braking, a bit below the car's lim
 AI_TOP = 92.0                  # m/s (about 330 km/h)
 
 DS = 2.0                       # sample spacing along the track, metres
-HALF_TRACK = 7.5               # asphalt half-width
-KERB_OUT = 9.0
-HALF_GRAVEL = 11.0
-K = 1.4                        # isometric scale, pixels per metre
-CAR_LEN, CAR_WID = 22.0, 10.0  # car sprite size on screen, pixels
-CAR_CLEAR = 4.2                # metres, centre distance at which cars touch
+WIDE_HALF = 7.5                # straights: 15 m asphalt, room for 5 cars side by side
+NARROW_HALF = 6.0              # tight corners: 12 m asphalt, room for 4 cars side by side
+KERB_W = 1.5                   # metres of kerb beyond the asphalt
+GRAVEL_W = 5.0                 # metres of gravel beyond the kerb
+K = 4.0                        # isometric scale, pixels per metre
+CAR_L_M, CAR_W_M = 5.0, 2.0    # car size in metres (F1-like)
+CAR_RADIUS = 0.9               # collision circle radius; two circles per car
+CAR_AXLE = 1.8                 # distance of each collision circle from the car centre
 
 SURFACES = {
     "track": {"mu": 3.4, "roll": 0.10},
@@ -169,6 +171,13 @@ class Track:
             window = [raw_k[(i + k) % n] for k in range(-2, 3)]
             self.kappa.append(sum(window) / len(window))
 
+        # Track width: wide on straights, narrower through tight corners.
+        raw = [WIDE_HALF if abs(k) < 0.02 else NARROW_HALF for k in self.kappa]
+        self.hw = []
+        for i in range(n):
+            window = [raw[(i + k) % n] for k in range(-12, 13)]
+            self.hw.append(sum(window) / len(window))
+
         # Speed each point can be taken at, given corner grip and braking.
         mu = SURFACES["track"]["mu"] * G
         vmax = [min(AI_TOP, math.sqrt(mu * 0.9 / max(abs(k), 1e-4))) for k in self.kappa]
@@ -255,6 +264,7 @@ class Car:
         self.finish_time = None
         self.surface = "track"
         self.braking = False
+        self.stuck_t = 0.0
 
     @property
     def color(self):
@@ -285,7 +295,9 @@ def physics_step(car, track, race_started):
 
     idx, lat = track.nearest(car.x, car.y, car.idx)
     update_lap(car, track, idx)
-    surface = "track" if abs(lat) <= HALF_TRACK else ("gravel" if abs(lat) <= HALF_GRAVEL else "grass")
+    half = track.hw[idx]
+    surface = "track" if abs(lat) <= half + KERB_W else (
+        "gravel" if abs(lat) <= half + KERB_W + GRAVEL_W else "grass")
     car.surface = surface
     s = SURFACES[surface]
     mu = s["mu"] * G
@@ -358,27 +370,35 @@ def ai_control(car, track, race_started):
     car.steer_target = clamp(delta, -lim, lim)
 
 
+def car_centres(car):
+    fx, fy = math.cos(car.h), math.sin(car.h)
+    return [(car.x + fx * sgn * CAR_AXLE, car.y + fy * sgn * CAR_AXLE) for sgn in (1, -1)]
+
+
 def collide(cars):
+    """Each car is two circles (front and rear), so cars side by side or nose to tail collide."""
     for i in range(len(cars)):
         a = cars[i]
         for j in range(i + 1, len(cars)):
             b = cars[j]
-            dx, dy = a.x - b.x, a.y - b.y
-            d = math.hypot(dx, dy)
-            if d >= CAR_CLEAR or d < 1e-3:
-                continue
-            nx, ny = dx / d, dy / d
-            overlap = CAR_CLEAR - d
-            a.x += nx * overlap / 2
-            a.y += ny * overlap / 2
-            b.x -= nx * overlap / 2
-            b.y -= ny * overlap / 2
-            rv = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny
-            if rv < 0:
-                a.vx -= nx * rv * 0.6
-                a.vy -= ny * rv * 0.6
-                b.vx += nx * rv * 0.6
-                b.vy += ny * rv * 0.6
+            for ax, ay in car_centres(a):
+                for bx, by in car_centres(b):
+                    dx, dy = ax - bx, ay - by
+                    d = math.hypot(dx, dy)
+                    if d >= 2 * CAR_RADIUS or d < 1e-3:
+                        continue
+                    nx, ny = dx / d, dy / d
+                    overlap = 2 * CAR_RADIUS - d
+                    a.x += nx * overlap / 2
+                    a.y += ny * overlap / 2
+                    b.x -= nx * overlap / 2
+                    b.y -= ny * overlap / 2
+                    rv = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny
+                    if rv < 0:
+                        a.vx -= nx * rv * 0.3
+                        a.vy -= ny * rv * 0.3
+                        b.vx += nx * rv * 0.3
+                        b.vy += ny * rv * 0.3
 
 
 # -------------------------------------------------------------------- race ---
@@ -441,6 +461,8 @@ class Race:
                 physics_step(c, self.track, self.started)
                 if c.finished:
                     c.steer_target = 0.0
+                if not c.is_player:
+                    self.unstick(c)
             collide(self.cars)
             for c in self.cars:
                 self.check_lap(c)
@@ -453,6 +475,29 @@ class Race:
             everyone = all(c.finished for c in self.cars)
             if everyone or self.t - self.player_done_at > 30.0:
                 self.results_ready = True
+
+    def unstick(self, car):
+        """An AI car jammed against others (flat out but not moving) goes back to the racing line."""
+        if not self.started or car.finished:
+            car.stuck_t = 0.0
+            return
+        if car.speed < 2.2 and car.throttle_target > 0.5:
+            car.stuck_t += DT
+        else:
+            car.stuck_t = 0.0
+        if car.stuck_t <= 3.0 or car.idx < 8:
+            return
+        t = self.track
+        back = car.idx - int(8 / t.ds)
+        j = (back + 1) % t.n
+        car.x = t.xs[back] + t.nx[back] * car.offset
+        car.y = t.ys[back] + t.ny[back] * car.offset
+        car.h = math.atan2(t.ys[j] - t.ys[back], t.xs[j] - t.xs[back])
+        car.vx = car.vy = 0.0
+        car.steer = car.steer_target = 0.0
+        car.throttle = car.throttle_target = 0.0
+        car.idx = back
+        car.stuck_t = 0.0
 
     def check_lap(self, car):
         # car.lap counts line crossings. The first crossing (from the grid, which sits
@@ -500,7 +545,6 @@ def draw_text(surf, text, font, color, pos, anchor="topleft"):
 def draw_track(surf, track, cam, center_idx):
     span = 280
     n = track.n
-    ds = track.ds
     idxs = [(center_idx + k) % n for k in range(-span, span + 1)]
 
     def edge(i, r):
@@ -508,29 +552,32 @@ def draw_track(surf, track, cam, center_idx):
         y = track.ys[i] + track.ny[i] * r
         return iso_point(x, y, cam)
 
-    # Gravel run-off, kerbs, then asphalt on top (painter's order).
+    def half(i):
+        return track.hw[i]
+
+    # Grass, then gravel run-off, kerbs and asphalt, painted outside-in.
     pygame.draw.polygon(surf, GRASS, [(0, 0), (W, 0), (W, H), (0, H)])
     for k in range(len(idxs) - 1):
         i, j = idxs[k], idxs[k + 1]
         for sgn in (1, -1):
-            quad = [edge(i, sgn * HALF_GRAVEL), edge(j, sgn * HALF_GRAVEL),
-                    edge(j, 0), edge(i, 0)]
+            r_i = half(i) + KERB_W + GRAVEL_W
+            r_j = half(j) + KERB_W + GRAVEL_W
+            quad = [edge(i, sgn * r_i), edge(j, sgn * r_j), edge(j, 0), edge(i, 0)]
             pygame.draw.polygon(surf, GRAVEL, quad)
     for k in range(len(idxs) - 1):
         i, j = idxs[k], idxs[k + 1]
         col = KERB_RED if (i // 5) % 2 == 0 else KERB_WHITE
         for sgn in (1, -1):
-            quad = [edge(i, sgn * KERB_OUT), edge(j, sgn * KERB_OUT),
-                    edge(j, sgn * HALF_TRACK), edge(i, sgn * HALF_TRACK)]
+            quad = [edge(i, sgn * (half(i) + KERB_W)), edge(j, sgn * (half(j) + KERB_W)),
+                    edge(j, sgn * half(j)), edge(i, sgn * half(i))]
             pygame.draw.polygon(surf, col, quad)
     for k in range(len(idxs) - 1):
         i, j = idxs[k], idxs[k + 1]
-        quad = [edge(i, HALF_TRACK), edge(j, HALF_TRACK),
-                edge(j, -HALF_TRACK), edge(i, -HALF_TRACK)]
+        quad = [edge(i, half(i)), edge(j, half(j)), edge(j, -half(j)), edge(i, -half(i))]
         pygame.draw.polygon(surf, ASPHALT, quad)
 
     # Start / finish line
-    a, b = edge(0, HALF_TRACK), edge(0, -HALF_TRACK)
+    a, b = edge(0, half(0)), edge(0, -half(0))
     pygame.draw.line(surf, (250, 250, 250), a, b, 4)
     pygame.draw.line(surf, (30, 30, 30), a, b, 1)
 
@@ -545,13 +592,14 @@ def draw_car(surf, car, cam, is_player):
     def p(u, v):
         return (sx + u * ca - v * sa, sy + u * sa + v * ca)
 
-    L, Wd = CAR_LEN / 2, CAR_WID / 2
-    shadow = pygame.Surface((40, 24), pygame.SRCALPHA)
+    L, Wd = CAR_L_M * K / 2, CAR_W_M * K / 2
+    sw, sh = int(CAR_L_M * K * 1.5), int(CAR_W_M * K * 2.6)
+    shadow = pygame.Surface((sw, sh), pygame.SRCALPHA)
     pygame.draw.ellipse(shadow, (0, 0, 0, 90), shadow.get_rect())
-    surf.blit(shadow, (sx - 20, sy - 12))
+    surf.blit(shadow, (sx - sw / 2, sy - sh / 2))
 
     if is_player:
-        pygame.draw.circle(surf, (255, 255, 255), (int(sx), int(sy)), 15, 2)
+        pygame.draw.circle(surf, (255, 255, 255), (int(sx), int(sy)), int(L + 4), 2)
         draw_text(surf, "YOU", FONT_S, (255, 255, 255), (sx, sy - 20), "midbottom")
 
     body = [p(L, 0), p(L * 0.4, Wd), p(-L * 0.5, Wd * 0.85),

@@ -11,6 +11,8 @@ As equipes e os pilotos são fictícios. Os circuitos são traçados simplificad
 - **Carros:** 10. Cinco equipes com dois carros cada. Você pilota um carro da equipe escolhida, e seu companheiro de equipe é controlado pela IA.
 - **Equipes:** Crimson Works (vermelha), Azure Racing (azul), Verdant GP (verde), Solaris Motorsport (amarela), Violet Dynamics (roxa).
 - **Circuitos:** Interlagos (Brasil), Monza (Itália), Suzuka (Japão), Silverstone (Reino Unido).
+- **Largura da pista:** as retas têm 15 m de largura, o suficiente para cinco carros lado a lado. As curvas fechadas estreitam para 12 m, o suficiente para quatro.
+- **Carros:** cada carro tem 5 m de comprimento e 2 m de largura, desenhados na mesma escala da pista.
 - **Duração:** 3, 5 ou 10 voltas.
 - **Largada:** largada parada a partir do grid, depois de uma contagem com cinco luzes. O acelerador fica travado até as luzes apagarem.
 - **Chegada:** quando você completa a última volta, os outros carros continuam correndo por até 30 segundos, e depois aparece a tabela de resultados.
@@ -19,9 +21,9 @@ As equipes e os pilotos são fictícios. Os circuitos são traçados simplificad
 
 | Ação | Computador | Celular / tablet |
 |------|------------|------------------|
-| Esterçar para a esquerda / direita | Esquerda / direita ou A / D | Botões (canto inferior direito) |
-| Acelerar | Seta para cima ou W | Botão GAS (canto inferior direito) |
-| Frear | Soltar o acelerador | Soltar o GAS |
+| Esterçar para a esquerda / direita | Esquerda / direita ou A / D | Volante, canto inferior esquerdo: arraste para a esquerda ou direita |
+| Acelerar | Seta para cima ou W | Pedal GAS, canto inferior direito |
+| Frear | Soltar o acelerador | Tirar o pé do pedal GAS |
 | Voltar ao menu | Esc | Toque no mini-mapa (versão para navegador) |
 
 A direção responde gradualmente, como um volante de verdade. O acelerador também sobe e desce aos poucos: um toque leve dá força parcial e freio parcial, então você pode dosar o acelerador na curva. Soltar totalmente o acelerador aplica freio total.

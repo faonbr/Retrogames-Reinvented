@@ -11,6 +11,8 @@ The teams and drivers are fictional. The circuits are simplified layouts inspire
 - **Cars:** 10. Five teams of two cars each. You drive one car in your chosen team, and your teammate is an AI driver.
 - **Teams:** Crimson Works (red), Azure Racing (blue), Verdant GP (green), Solaris Motorsport (yellow), Violet Dynamics (purple).
 - **Circuits:** Interlagos (Brazil), Monza (Italy), Suzuka (Japan), Silverstone (United Kingdom).
+- **Track width:** straights are 15 m wide, enough for five cars side by side. Tight corners narrow to 12 m, enough for four.
+- **Cars:** each car is 5 m long and 2 m wide, drawn to the same scale as the track.
 - **Race length:** 3, 5 or 10 laps.
 - **Start:** a standing start from a grid, after a five-light countdown. The throttle is locked until the lights go out.
 - **Finish:** when you complete the last lap, the other cars keep racing for up to 30 seconds, then the results table appears.
@@ -19,9 +21,9 @@ The teams and drivers are fictional. The circuits are simplified layouts inspire
 
 | Action | Computer | Phone / tablet |
 |--------|----------|----------------|
-| Steer left / right | Left / Right or A / D | Buttons (bottom right) |
-| Gas | Up or W | GAS button (bottom right) |
-| Brake | Release gas | Release GAS |
+| Steer left / right | Left / Right or A / D | Steering wheel, bottom left: drag left or right |
+| Gas | Up or W | GAS pedal, bottom right |
+| Brake | Release gas | Lift off the GAS pedal |
 | Back to menu | Esc | Tap the mini-map (browser version) |
 
 The steering responds gradually, like a real wheel. Gas also ramps up and down: a light touch gives partial power and partial braking, so you can feather the throttle into a corner. Fully releasing the gas applies full braking.
