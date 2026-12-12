@@ -1,5 +1,7 @@
 # Adding a game
 
+**English** · [Português](ADDING_GAMES.pt-BR.md)
+
 Each game lives in its own folder under `games/`, with the web version at the top and any desktop versions in a subfolder.
 
 ```

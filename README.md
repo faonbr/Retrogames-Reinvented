@@ -1,5 +1,7 @@
 # Retrogames Recreator
 
+**English** · [Português](README.pt-BR.md)
+
 Recreations of classic retro games, rebuilt with modern graphics and playable in your browser, on Windows, or as a Python program.
 
 The goal of the project is to take the feel and gameplay of old console and arcade games and rebuild them from scratch with better visuals. Every game in this repository is original code and art. No ROMs or copyrighted assets are included.

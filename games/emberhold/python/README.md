@@ -1,5 +1,7 @@
 # EMBERHOLD — Python / Windows version
 
+**English** · [Português](README.pt-BR.md)
+
 Three versions of the game are included. Each is a single Python file, and the launcher lets you choose one.
 
 | File | Version |

@@ -1,5 +1,7 @@
 # EMBERHOLD — design and code notes
 
+**English** · [Português](EMBERHOLD.pt-BR.md)
+
 EMBERHOLD is an original isometric dungeon crawler. You pick a hero, go down through a series of procedurally generated floors, fight monsters, and look for the glowing stairs to the next floor. Your light comes from a lantern, and the walls around you hide what's behind them.
 
 It is inspired by the dungeon-crawling genre of 1990s console action games. It shares no code, art, names or levels with any commercial game.
