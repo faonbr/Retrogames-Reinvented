@@ -26,7 +26,7 @@ POWER = 620_000.0              # W
 ENG_MAX = 1.1 * G              # m/s^2, the most the engine can add
 BRAKE_MAX = 3.0 * G            # m/s^2, braking when the gas is fully released
 KD = 0.00106                   # aero drag: decel = KD * v^2
-KGRIP = 8.0                    # how quickly tyres pull the car's velocity straight
+KGRIP = 18.0                   # how quickly tyres pull the car's velocity straight
 STEER_LOW = 0.42               # rad, front-wheel angle at low speed
 STEER_RATE = 3.0               # rad/s, how fast the wheel turns
 THROTTLE_UP = 3.5              # per second
@@ -39,15 +39,15 @@ WIDE_HALF = 7.5                # straights: 15 m asphalt, room for 5 cars side b
 NARROW_HALF = 6.0              # tight corners: 12 m asphalt, room for 4 cars side by side
 KERB_W = 1.5                   # metres of kerb beyond the asphalt
 GRAVEL_W = 5.0                 # metres of gravel beyond the kerb
-K = 4.0                        # isometric scale, pixels per metre
+K = 8.0                        # isometric scale, pixels per metre
 CAR_L_M, CAR_W_M = 5.0, 2.0    # car size in metres (F1-like)
 CAR_RADIUS = 0.9               # collision circle radius; two circles per car
 CAR_AXLE = 1.8                 # distance of each collision circle from the car centre
 
 SURFACES = {
-    "track": {"mu": 3.4, "roll": 0.10},
-    "gravel": {"mu": 2.0, "roll": 1.2},
-    "grass": {"mu": 1.4, "roll": 2.5},
+    "track": {"mu": 4.2, "roll": 0.10},
+    "gravel": {"mu": 2.6, "roll": 1.2},
+    "grass": {"mu": 1.8, "roll": 2.5},
 }
 
 TEAMS = [
@@ -144,6 +144,15 @@ class Track:
         self.country = data["country"]
         dense = catmull_closed(data["points"])
         pts, self.ds = resample_closed(dense, DS)
+        # Smooth the centreline over about 24 m so tight spline kinks (e.g. chicanes)
+        # become corners the car can actually steer through.
+        half = 6
+        m = len(pts)
+        pts = [
+            (sum(pts[(i + k) % m][0] for k in range(-half, half + 1)) / (2 * half + 1),
+             sum(pts[(i + k) % m][1] for k in range(-half, half + 1)) / (2 * half + 1))
+            for i in range(m)
+        ]
         self.n = len(pts)
         self.length = self.n * self.ds
         self.xs = [p[0] for p in pts]
@@ -181,6 +190,13 @@ class Track:
         # Speed each point can be taken at, given corner grip and braking.
         mu = SURFACES["track"]["mu"] * G
         vmax = [min(AI_TOP, math.sqrt(mu * 0.9 / max(abs(k), 1e-4))) for k in self.kappa]
+        # The wheels can only turn so far at a given speed (steer_limit), so a corner
+        # also caps the speed: the car's path curvature is tan(steer)/WHEELBASE at most.
+        for i, k in enumerate(self.kappa):
+            v_i = vmax[i]
+            while v_i > 5.0 and abs(k) * WHEELBASE > 0.95 * math.tan(STEER_LOW / (1.0 + v_i / 35.0)):
+                v_i -= 0.5
+            vmax[i] = v_i
         v = vmax[:]
         for _ in range(3):
             for i in reversed(range(n)):
@@ -660,14 +676,14 @@ def draw_hud(surf, race):
     num = draw_text(surf, f"{kmh}", FONT_HUGE, TEXT, (16, H - 22), "bottomleft")
     draw_text(surf, "km/h", FONT_S, MUTED, (num.right + 8, H - 24), "bottomleft")
     bx = 300
-    draw_text(surf, "GAS", FONT_S, MUTED, (bx, H - 100), "bottomleft")
-    pygame.draw.rect(surf, (40, 36, 52), (bx, H - 94, 120, 12), border_radius=4)
-    pygame.draw.rect(surf, (80, 220, 110), (bx, H - 94, int(120 * p.throttle), 12), border_radius=4)
-    draw_text(surf, "BRAKE", FONT_S, MUTED, (bx, H - 70), "bottomleft")
-    pygame.draw.rect(surf, (40, 36, 52), (bx, H - 64, 120, 12), border_radius=4)
+    draw_text(surf, "GAS", FONT_S, MUTED, (bx, H - 106), "bottomleft")
+    pygame.draw.rect(surf, (40, 36, 52), (bx, H - 100, 120, 12), border_radius=4)
+    pygame.draw.rect(surf, (80, 220, 110), (bx, H - 100, int(120 * p.throttle), 12), border_radius=4)
+    draw_text(surf, "BRAKE", FONT_S, MUTED, (bx, H - 68), "bottomleft")
+    pygame.draw.rect(surf, (40, 36, 52), (bx, H - 62, 120, 12), border_radius=4)
     if p.braking:
-        pygame.draw.rect(surf, (235, 70, 60), (bx, H - 64, 120, 12), border_radius=4)
-    draw_text(surf, f"GEAR {gear}", FONT_M, GOLD, (bx + 136, H - 62), "bottomleft")
+        pygame.draw.rect(surf, (235, 70, 60), (bx, H - 62, 120, 12), border_radius=4)
+    draw_text(surf, f"GEAR {gear}", FONT_M, GOLD, (bx + 136, H - 60), "bottomleft")
     if p.surface != "track":
         draw_text(surf, p.surface.upper() + "!", FONT_M, (255, 120, 90), (bx, H - 120), "bottomleft")
 

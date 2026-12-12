@@ -12,6 +12,7 @@ As equipes e os pilotos são fictícios. Os circuitos são traçados simplificad
 - **Equipes:** Crimson Works (vermelha), Azure Racing (azul), Verdant GP (verde), Solaris Motorsport (amarela), Violet Dynamics (roxa).
 - **Circuitos:** Interlagos (Brasil), Monza (Itália), Suzuka (Japão), Silverstone (Reino Unido).
 - **Largura da pista:** as retas têm 15 m de largura, o suficiente para cinco carros lado a lado. As curvas fechadas estreitam para 12 m, o suficiente para quatro.
+- **Voltas:** cada volta tem cerca de 1,4 a 2,1 km.
 - **Carros:** cada carro tem 5 m de comprimento e 2 m de largura, desenhados na mesma escala da pista.
 - **Duração:** 3, 5 ou 10 voltas.
 - **Largada:** largada parada a partir do grid, depois de uma contagem com cinco luzes. O acelerador fica travado até as luzes apagarem.
@@ -35,9 +36,9 @@ O carro é um modelo de bicicleta com círculo de atrito.
 - **Motor:** limitado pela potência, 620 kW, com aceleração máxima de 1,1 g.
 - **Freios:** até 3,0 g quando o acelerador é solto.
 - **Arrasto e resistência de rolamento:** o arrasto cresce com o quadrado da velocidade, então a velocidade máxima fica perto de 325 km/h.
-- **Aderência:** os pneus fornecem uma força total fixa, 3,4 g no asfalto. Frear e curvar dividem esse limite. Frear forte consome aderência, então o carro não consegue virar tão rápido.
-- **Curvas:** a velocidade máxima na curva depende do raio. Uma curva de 60 m de raio permite cerca de 160 km/h, e um grampo de 15 m cerca de 80 km/h.
-- **Fora da pista:** o cascalho dá 2,0 g de aderência e a grama 1,4 g, com muito mais resistência ao rolamento.
+- **Aderência:** os pneus fornecem uma força total fixa, 4,2 g no asfalto. Frear e curvar dividem esse limite. Frear forte consome aderência, então o carro não consegue virar tão rápido.
+- **Curvas:** a velocidade máxima na curva depende do raio. Uma curva de 60 m de raio permite cerca de 180 km/h, e um grampo de 15 m cerca de 90 km/h.
+- **Fora da pista:** o cascalho dá 2,6 g de aderência e a grama 1,8 g, com muito mais resistência ao rolamento.
 - **Derrapagem:** quando o carro pede mais força de curva do que os pneus conseguem dar, a velocidade não acompanha o nariz e o carro escapa para fora.
 
 ## Pilotos da IA
@@ -52,7 +53,7 @@ Os carros se empurram quando se tocam, e o mais rápido perde um pouco de veloci
 
 Python (`games/slipstream/python/slipstream.py`):
 
-- **Pista:** os pontos de controle são suavizados com uma spline Catmull-Rom e reamostrados a cada 2 metros. O arquivo guarda a curvatura e um perfil de velocidade para a IA.
+- **Pista:** os pontos de controle são suavizados com uma spline Catmull-Rom, depois suavizados de novo em cerca de 24 m e reamostrados a cada 2 metros. A velocidade alvo da IA também respeita o limite de esterçamento, então ela não tenta curvas mais fechadas do que as rodas permitem. O arquivo guarda a curvatura e um perfil de velocidade para a IA.
 - **Corrida:** passo de física fixo a 120 Hz (dois subpassos por quadro a 60 FPS). A contagem de voltas usa a linha de chegada; a primeira passagem a partir do grid inicia a volta 1.
 - **Desenho:** projeção isométrica com câmera que segue o jogador. A pista é desenhada como uma faixa de cascalho, zebras e asfalto. Os carros são desenhados nas cores da equipe, ordenados de trás para a frente.
 - **Mini-mapa:** o circuito inteiro é desenhado uma vez, e os pontos dos carros são desenhados a cada quadro.
