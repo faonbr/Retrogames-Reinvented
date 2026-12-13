@@ -12,6 +12,7 @@ The goal of the project is to take the feel and gameplay of old console and arca
 |------|-----------------|--------------------------|------|
 | **EMBERHOLD** — isometric dungeon crawler | [Play now](games/emberhold/) | [Python version](games/emberhold/python/README.md) | [Design notes](docs/EMBERHOLD.md) |
 | **SLIPSTREAM** — isometric racing game | [Play now](games/slipstream/) | [Python version](games/slipstream/python/README.md) | [Design notes](docs/SLIPSTREAM.md) |
+| **SKY PATH** — River Raid style flight shooter | [Play now](games/skypath/) | [Python version](games/skypath/python/README.md) | [Design notes](docs/SKYPATH.md) |
 
 More games will be added over time. See [Adding a game](docs/ADDING_GAMES.md) for the layout.
 
@@ -64,9 +65,17 @@ games/
       build-slipstream-exe.ps1  Builds a single SLIPSTREAM.exe
       requirements.txt
       README.md
+  skypath/
+    index.html              SKY PATH for the web
+    python/                 SKY PATH for Python / Windows
+      skypath.py            The game
+      run-skypath.ps1       Setup and launcher
+      requirements.txt
+      README.md
 docs/
   EMBERHOLD.md              Game design and how the code works
   SLIPSTREAM.md             Racing game design and physics
+  SKYPATH.md                Flight shooter design and rules
   ADDING_GAMES.md           How to add a new game
 ```
 

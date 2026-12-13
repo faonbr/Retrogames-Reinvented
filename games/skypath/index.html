@@ -1,0 +1,891 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sky Path</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0f18; overflow: hidden;
+               font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; width: min(100vw, 160vh); height: auto; touch-action: none;
+           user-select: none; -webkit-user-select: none; }
+  a.back { position: fixed; left: 12px; top: 10px; color: #ffcd5a; font-size: 14px; text-decoration: none;
+           background: rgba(0,0,0,.35); padding: 4px 10px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<a class="back" href="../../">&larr; All games</a>
+<canvas id="c" width="1024" height="640"></canvas>
+<script>
+"use strict";
+
+// ---------------------------------------------------------------- constants --
+const W = 1024, H = 640;
+const SUB = 2;
+const K = 3.2, C = 0.6325, CK = C * K;
+const VX = W * 0.25, VY = H * 0.75;              // the plane sits halfway between the corner and the centre
+const LOW_Z = 12, HIGH_Z = 42;                   // the two flight floors (metres)
+const ALT_RATE = 22, CRUISE = 140, ACCEL = 35, TAKEOFF_V = 60, LAND_V = 60;
+const LAND_LEN = 600, LAND_MAX_V = 80, CORR = 110, TILE = 16, SPAWN = 400;
+const DEPOT_GAP = 430, REFUEL_RATE = 40, FUEL_DRAIN = 1;
+const MIG_VU = -80, BULLET_VU = 620, EBULLET_VU = -300;
+const PMISSILE_SPEED = 320, EMISSILE_SPEED = 230, BOMB_FALL = 30;
+
+const TEXT = "#f0f0f5", MUTED = "#9aa3b3", GOLD = "#ffcd5a", RED = "#eb5046";
+const GREEN = "#64dc78", CYAN = "#78dcff", ORANGE = "#ffaa50", INK = "#14161e";
+
+const LEVELS = [
+  { name: "Desert", biome: "desert", len: 4800, rate: 1.0, sky: "rgb(236,206,150)" },
+  { name: "Forest", biome: "forest", len: 5400, rate: 0.85, sky: "rgb(160,205,235)" },
+  { name: "Carrier", biome: "water", len: 5600, rate: 0.7, sky: "rgb(170,215,240)" },
+];
+
+const PALETTE = {
+  desert: { a: [222, 186, 124], b: [208, 172, 112], strip: [70, 70, 76] },
+  forest: { a: [78, 136, 64], b: [68, 124, 56], strip: [70, 70, 76] },
+  water:  { a: [34, 96, 164], b: [40, 108, 178], strip: [150, 150, 160] },
+};
+
+const AIRCRAFT = {
+  "F-14": { name: "F-14 Tomcat", hull: 120, fuel: 100, missiles: 6, slide: 55, cannon: 0.11,
+            detect: 300, shape: "swept", color: "rgb(92,98,108)", accent: "rgb(60,64,72)" },
+  "F-16": { name: "F-16 Fighting Falcon", hull: 100, fuel: 90, missiles: 4, slide: 70, cannon: 0.09,
+            detect: 320, shape: "delta", color: "rgb(190,194,200)", accent: "rgb(120,124,132)" },
+  "F-22": { name: "F-22 Raptor", hull: 130, fuel: 110, missiles: 8, slide: 62, cannon: 0.10,
+            detect: 220, shape: "flat", color: "rgb(40,44,58)", accent: "rgb(90,110,140)" },
+};
+
+const SHAPES = {
+  swept: {
+    fuse: [[12, 0], [5, -2.4], [-8, -2.2], [-12, 0], [-8, 2.2], [5, 2.4]],
+    wing: [[4, 2.2], [-4, 12], [-9, 12], [-6, 2.2]],
+    tail: [[-8, 2.2], [-13, 6.5], [-14, 4], [-11, 1.4]],
+  },
+  delta: {
+    fuse: [[12, 0], [0, -2.2], [-10, -1.8], [-10, 1.8], [0, 2.2]],
+    wing: [[6, 2], [-10, 11], [-10, 2]],
+    tail: [[-9, 0.5], [-13, 1.5], [-13, 0.5]],
+  },
+  flat: {
+    fuse: [[12, 0], [3, -3.5], [-8, -3], [-12, 0], [-8, 3], [3, 3.5]],
+    wing: [[6, 3], [-6, 13], [-11, 8], [-4, 3]],
+    tail: [[-9, 2], [-13, 3], [-13, 1.5]],
+  },
+};
+
+// ------------------------------------------------------------------ helpers --
+function project(du, dv, z) { return [VX + (du + dv) * CK, VY + (dv - du) * CK - z * K]; }
+function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+function hash01(i, j, salt) {
+  let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(salt || 0, 982451653)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) & 0xFFFF) / 65535;
+}
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function rgb(c, a) { return a === undefined ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${a})`; }
+function onScreen(pts, m = 40) {
+  return pts.some(([x, y]) => x > -m && x < W + m && y > -m && y < H + m);
+}
+
+function drawJet(ctx, mapper, shape, color, accent, scale = 1, facing = 1) {
+  const sh = SHAPES[shape];
+  const f = facing * scale;
+  const P = (x, y) => mapper(x * f, y * scale, 0);
+  const poly = (pts, fill) => {
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill();
+    ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.stroke();
+  };
+  for (const part of [sh.tail, sh.wing]) {
+    for (const m of [1, -1]) poly(part.map(([x, y]) => P(x, m * y)), accent);
+  }
+  poly(sh.fuse.map(([x, y]) => P(x, y)), color);
+}
+
+// --------------------------------------------------------------------- game --
+class Game {
+  constructor(seed) {
+    this.rng = mulberry32(seed || 7);
+    this.kinds = Object.keys(AIRCRAFT);
+    this.choice = 0;
+    this.kind = this.kinds[0];
+    this.score = 0; this.lives = 3;
+    this.levelIndex = 0; this.level = LEVELS[0];
+    this.msg = ""; this.msgT = 0; this.timer = 0; this.t = 0;
+    this.fx = [];
+    this.state = "menu";
+    this.startLevel(0, true);
+    this.state = "menu";
+  }
+
+  uni(a, b) { return a + (b - a) * this.rng(); }
+  choose(arr) { return arr[Math.floor(this.rng() * arr.length)]; }
+  say(text, sec) { this.msg = text; this.msgT = sec; }
+
+  startLevel(index, fresh) {
+    this.levelIndex = index;
+    this.level = LEVELS[index];
+    const ac = AIRCRAFT[this.kind];
+    this.hull = ac.hull; this.fuel = ac.fuel; this.ammo = ac.missiles;
+    this.D = 0; this.s = 0; this.z = 0; this.zt = LOW_Z; this.v = 0; this.vz = 0;
+    this.onGround = true; this.cool = 0; this.refuelling = false; this.levelT = 0;
+    this.enemies = []; this.ebullets = []; this.bombs = []; this.bullets = [];
+    this.pmissiles = []; this.depots = []; this.fx = [];
+    this.nextDepot = 260;
+    this.timers = { mig: 3.0, bomber: 8.0, emissile: 6.0 };
+    this.state = "play";
+    if (!fresh) this.say(`${this.level.name.toUpperCase()} - take off`, 2.5);
+  }
+
+  begin() { this.score = 0; this.lives = 3; this.startLevel(0); }
+
+  // Called once per animation frame with the set of held keys and the keys pressed this frame.
+  update(frameDt, held, pressed) {
+    this.t += frameDt;
+    this.msgT = Math.max(0, this.msgT - frameDt);
+    for (const f of this.fx) f.t += frameDt;
+    this.fx = this.fx.filter(f => f.t < f.max);
+
+    if (this.state === "menu") {
+      if (pressed.has("left")) this.choice = (this.choice - 1 + this.kinds.length) % this.kinds.length;
+      if (pressed.has("right")) this.choice = (this.choice + 1) % this.kinds.length;
+      if (pressed.has("enter") || pressed.has("fire") || pressed.has("pick")) {
+        this.kind = this.kinds[this.choice];
+        this.begin();
+      }
+      return;
+    }
+    if (this.state === "play" && pressed.has("esc")) { this.state = "menu"; return; }
+    if (this.state === "crash" || this.state === "clear") {
+      this.timer -= frameDt;
+      if (this.timer <= 0) {
+        if (this.state === "clear") {
+          if (this.levelIndex + 1 < LEVELS.length) this.startLevel(this.levelIndex + 1);
+          else this.state = "win";
+        } else if (this.lives > 0) this.startLevel(this.levelIndex);
+        else this.state = "over";
+      }
+      return;
+    }
+    if (this.state === "over" || this.state === "win") {
+      if (pressed.has("enter") || pressed.has("fire") || pressed.has("pick")) this.state = "menu";
+      return;
+    }
+    const dt = frameDt / SUB;
+    for (let k = 0; k < SUB; k++) {
+      this.sim(dt, held, k === 0 ? pressed : new Set());
+      if (this.state !== "play") break;
+    }
+  }
+
+  sim(dt, held, pressed) {
+    const ac = AIRCRAFT[this.kind];
+    const L = this.level.len;
+    this.levelT += dt;
+    const inZone = this.D >= L - LAND_LEN;
+
+    if (inZone) {
+      const f = clamp((this.D - (L - LAND_LEN)) / LAND_LEN, 0, 1);
+      this.v = CRUISE + (LAND_V - CRUISE) * f;
+    } else {
+      this.v = Math.min(CRUISE, this.v + ACCEL * dt);
+    }
+    this.D += this.v * dt;
+
+    if (pressed.has("up")) this.zt = HIGH_Z;
+    if (pressed.has("down")) this.zt = LOW_Z;
+    if (this.onGround) {
+      if (this.v >= TAKEOFF_V) this.onGround = false;
+      this.vz = 0;
+    } else {
+      const dz = clamp(this.zt - this.z, -ALT_RATE * dt, ALT_RATE * dt);
+      this.z += dz;
+      this.vz = dz / dt;
+    }
+
+    if (held.has("left")) this.s -= ac.slide * dt;
+    if (held.has("right")) this.s += ac.slide * dt;
+    this.s = clamp(this.s, -CORR, CORR);
+
+    if (!this.onGround) this.fuel -= FUEL_DRAIN * dt;
+    this.refuelling = false;
+    if (!this.onGround) {
+      for (const d of this.depots) {
+        if (d.alive && Math.abs(d.u - this.D) < 40 && Math.abs(d.v - this.s) < 14 && Math.abs(d.lane - this.z) < 8) {
+          this.refuelling = true;
+          this.fuel = Math.min(ac.fuel, this.fuel + REFUEL_RATE * dt);
+        }
+      }
+    }
+    if (this.fuel <= 0 && !this.onGround) {
+      this.fuel = 0;
+      this.crash("out of fuel");
+      return;
+    }
+
+    this.cool -= dt;
+    if (held.has("fire") && this.cool <= 0 && !this.onGround) {
+      this.cool = ac.cannon;
+      this.bullets.push({ u: this.D + 4, v: this.s, z: this.z, life: 1.2 });
+    }
+    if (pressed.has("missile") && this.ammo > 0 && !this.onGround) {
+      this.ammo -= 1;
+      this.pmissiles.push({ u: this.D + 3, v: this.s, z: this.z, speed: 180, life: 4.5, isMissile: true,
+                            target: this.pickTarget(this.D, this.s, this.z, ac.detect * 1.2) });
+    }
+
+    this.spawn(dt);
+    this.updateEnemies(dt, ac);
+    this.updateBullets(dt);
+    this.updatePMissiles(dt);
+    this.updateBombs(dt);
+    this.checkCollisions(ac);
+    if (this.state !== "play") return;
+
+    if (inZone && !this.onGround) {
+      const tol = this.level.biome === "water" ? 6 : 8;
+      if (this.z <= LOW_Z + 1 && Math.abs(this.vz) < 2.5 && this.zt === LOW_Z &&
+          this.v <= LAND_MAX_V && Math.abs(this.s) <= tol) {
+        this.clearLevel();
+        return;
+      }
+    }
+    if (this.D >= L) this.crash("missed the landing");
+  }
+
+  pickTarget(u, v, z, rngMax) {
+    let best = null, bestD = rngMax;
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      const du = e.u - u;
+      if (du <= 0 || du > rngMax) continue;
+      const d = Math.hypot(du, e.v - v, e.z - z);
+      if (d < bestD) { best = e; bestD = d; }
+    }
+    return best;
+  }
+
+  spawn(dt) {
+    const rate = this.level.rate;
+    while (this.D + SPAWN >= this.nextDepot) {
+      this.depots.push({ u: this.nextDepot, v: this.uni(-60, 60), lane: this.choose([LOW_Z, HIGH_Z]), alive: true });
+      this.nextDepot += DEPOT_GAP;
+    }
+    this.timers.mig -= dt;
+    if (this.timers.mig <= 0) {
+      this.timers.mig = 2.6 * rate;
+      this.enemies.push({ kind: "mig", u: this.D + SPAWN, v: this.uni(-70, 70), z: this.choose([LOW_Z, HIGH_Z]),
+                          hp: 1, alive: true, phase: this.uni(0, 6.28), baseV: this.uni(-50, 50),
+                          shoot: this.uni(0.5, 1.5), score: 150, r: 7 });
+    }
+    this.timers.bomber -= dt;
+    if (this.timers.bomber <= 0) {
+      this.timers.bomber = 8.0 * rate;
+      this.enemies.push({ kind: "bomber", u: this.D + SPAWN + 40, v: this.uni(-50, 50), z: HIGH_Z,
+                          hp: 3, alive: true, phase: 0, baseV: 0, bomb: 1.0, score: 400, r: 12 });
+    }
+    this.timers.emissile -= dt;
+    if (this.timers.emissile <= 0) {
+      this.timers.emissile = 6.0 * rate;
+      this.enemies.push({ kind: "missile", u: this.D + SPAWN, v: this.uni(-60, 60), z: this.choose([LOW_Z, HIGH_Z]),
+                          hp: 1, alive: true, life: 9.0, score: 100, r: 6 });
+    }
+  }
+
+  updateEnemies(dt, ac) {
+    const D = this.D, s = this.s, z = this.z;
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      const rel = e.u - D;
+      if (e.kind === "mig") {
+        e.u += MIG_VU * dt;
+        e.v = clamp(e.baseV + 25 * Math.sin(this.levelT * 0.9 + e.phase), -CORR, CORR);
+        e.shoot -= dt;
+        if (e.shoot <= 0 && rel > 60 && rel < ac.detect) {
+          e.shoot = 1.6;
+          this.ebullets.push({ u: e.u, v: e.v, z: e.z, life: 3.0 });
+        }
+      } else if (e.kind === "bomber") {
+        e.u -= 25 * dt;
+        e.bomb -= dt;
+        if (e.bomb <= 0 && rel > 60 && rel < 320) {
+          e.bomb = 2.6;
+          this.bombs.push({ u: e.u, v: e.v, z: e.z, vu: -25 });
+        }
+      } else if (e.kind === "missile") {
+        e.life -= dt;
+        const du = D - e.u, dv = s - e.v, dz = z - e.z;
+        const d = Math.hypot(du, dv, dz) || 1;
+        e.u += du / d * EMISSILE_SPEED * dt;
+        e.v += dv / d * EMISSILE_SPEED * dt;
+        e.z += dz / d * EMISSILE_SPEED * dt;
+        if (e.life <= 0) { e.alive = false; this.explode(e.u, e.v, e.z, false); }
+      }
+      if (rel < -150) e.alive = false;
+    }
+    this.enemies = this.enemies.filter(e => e.alive);
+  }
+
+  updateBullets(dt) {
+    for (const b of this.bullets) { b.u += BULLET_VU * dt; b.life -= dt; }
+    this.bullets = this.bullets.filter(b => b.life > 0);
+    for (const b of this.ebullets) { b.u += EBULLET_VU * dt; b.life -= dt; }
+    this.ebullets = this.ebullets.filter(b => b.life > 0);
+  }
+
+  updatePMissiles(dt) {
+    for (const m of this.pmissiles) {
+      let tgt = m.target;
+      if (!tgt || !tgt.alive) { tgt = m.target = this.pickTarget(m.u, m.v, m.z, 900); }
+      let du = 1, dv = 0, dz = 0;
+      if (tgt) { du = tgt.u - m.u; dv = tgt.v - m.v; dz = tgt.z - m.z; }
+      const d = Math.hypot(du, dv, dz) || 1;
+      m.speed = Math.min(PMISSILE_SPEED, m.speed + 300 * dt);
+      m.u += du / d * m.speed * dt;
+      m.v += dv / d * m.speed * dt;
+      m.z += dz / d * m.speed * dt;
+      m.life -= dt;
+    }
+    this.pmissiles = this.pmissiles.filter(m => m.life > 0);
+  }
+
+  updateBombs(dt) {
+    for (const b of this.bombs) {
+      b.u += b.vu * dt;
+      b.z -= BOMB_FALL * dt;
+      if (b.z <= 0) {
+        b.dead = true;
+        this.explode(b.u, b.v, 0, false);
+        if (!this.onGround && this.z <= LOW_Z + 4 && Math.abs(b.u - this.D) < 12 && Math.abs(b.v - this.s) < 10) {
+          this.damage(30, "bombed");
+          if (this.state !== "play") return;
+        }
+      }
+    }
+    this.bombs = this.bombs.filter(b => !b.dead);
+  }
+
+  checkCollisions(ac) {
+    const D = this.D, s = this.s, z = this.z;
+    for (const shot of this.bullets.concat(this.pmissiles)) {
+      if (shot.used) continue;
+      for (const e of this.enemies) {
+        if (!e.alive) continue;
+        const r = e.r + (shot.isMissile ? 4 : 0);
+        if (Math.abs(e.u - shot.u) < r && Math.abs(e.v - shot.v) < r && Math.abs(e.z - shot.z) < 7) {
+          shot.used = true;
+          e.hp -= 1;
+          if (e.hp <= 0) {
+            e.alive = false;
+            this.score += e.score;
+            this.explode(e.u, e.v, e.z, e.kind === "bomber");
+          } else {
+            this.explode(e.u, e.v, e.z, false);
+          }
+          break;
+        }
+      }
+      if (shot.used) continue;
+      if (shot.isMissile || shot.z <= LOW_Z + 3) {
+        for (const d of this.depots) {
+          if (d.alive && Math.abs(d.u - shot.u) < 10 && Math.abs(d.v - shot.v) < 12) {
+            shot.used = true;
+            d.alive = false;
+            this.score += 50;
+            this.explode(d.u, d.v, 0, false);
+            break;
+          }
+        }
+      }
+    }
+    this.bullets = this.bullets.filter(b => !b.used);
+    this.pmissiles = this.pmissiles.filter(m => !m.used);
+
+    if (this.onGround) return;
+    for (const b of this.ebullets) {
+      if (Math.abs(b.u - D) < 5 && Math.abs(b.v - s) < 5 && Math.abs(b.z - z) < 6) {
+        b.life = 0;
+        this.damage(6, "hit by cannon fire");
+        if (this.state !== "play") return;
+      }
+    }
+    this.ebullets = this.ebullets.filter(b => b.life > 0);
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      if (Math.abs(e.u - D) < e.r + 2 && Math.abs(e.v - s) < e.r && Math.abs(e.z - z) < 7) {
+        e.alive = false;
+        this.explode(e.u, e.v, e.z, true);
+        this.damage(e.kind === "mig" ? 40 : e.kind === "missile" ? 35 : 25, "collision");
+        if (this.state !== "play") return;
+      }
+    }
+    this.enemies = this.enemies.filter(e => e.alive);
+  }
+
+  damage(amount, why) {
+    this.hull -= amount;
+    this.say(why.toUpperCase(), 1.2);
+    if (this.hull <= 0) { this.hull = 0; this.crash(why); }
+  }
+
+  clearLevel() {
+    const bonus = 500 + Math.trunc(this.hull) * 2 + Math.trunc(this.fuel) * 3;
+    this.score += bonus;
+    this.state = "clear";
+    this.timer = 2.8;
+    this.say(`LANDED - bonus ${bonus}`, 2.8);
+  }
+
+  crash(reason) {
+    if (this.state !== "play") return;
+    this.explode(this.D, this.s, this.z, true);
+    this.lives -= 1;
+    this.state = "crash";
+    this.timer = 2.5;
+    this.say(`CRASH: ${reason}`, 2.5);
+  }
+
+  explode(u, v, z, big) {
+    this.fx.push({ u, v, z, t: 0, max: big ? 0.8 : 0.4, big: !!big });
+  }
+}
+
+// ----------------------------------------------------------------- drawing --
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const game = new Game(Math.floor(Math.random() * 1e9));
+window.skypath = game;   // exposed for tests
+
+function drawWorld(g) {
+  const lv = g.level;
+  const pal = PALETTE[lv.biome];
+  ctx.fillStyle = lv.sky;
+  ctx.fillRect(0, 0, W, H);
+  const D = g.D, s = g.s;
+  const u0 = Math.floor((D - 160) / TILE), u1 = Math.floor((D + 360) / TILE);
+  const v0 = Math.floor((s - 280) / TILE), v1 = Math.floor((s + 280) / TILE);
+  const items = [];
+  for (let i = u0; i <= u1; i++) {
+    for (let j = v0; j <= v1; j++) {
+      const u = i * TILE, v = j * TILE;
+      const corners = [project(u - D, v - s, 0), project(u + TILE - D, v - s, 0),
+                       project(u + TILE - D, v + TILE - s, 0), project(u - D, v + TILE - s, 0)];
+      if (!onScreen(corners)) continue;
+      const col = (i + j) % 2 === 0 ? pal.a : pal.b;
+      ctx.beginPath();
+      corners.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.closePath();
+      ctx.fillStyle = rgb(col);
+      ctx.fill();
+      const h = hash01(i, j, 1);
+      const du = u + TILE / 2 - D, dv = v + TILE / 2 - s;
+      if (lv.biome === "forest" && h > 0.84) items.push([dv - du, "tree", du, dv]);
+      else if (lv.biome === "desert" && h > 0.93) items.push([dv - du, "cactus", du, dv]);
+      else if (lv.biome === "water" && h > 0.55) {
+        const a = project(u + 4 - D, v + 4 - s, 0), b = project(u + 11 - D, v + 4 - s, 0);
+        ctx.strokeStyle = "rgb(150,200,235)"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      }
+    }
+  }
+
+  drawStrips(g, pal);
+
+  // ground shadows
+  const shadow = (du, dv) => {
+    const [x, y] = project(du, dv, 0);
+    ctx.fillStyle = "rgba(0,0,0,0.35)";
+    ctx.beginPath(); ctx.ellipse(x, y, 35, 17, 0, 0, Math.PI * 2); ctx.fill();
+  };
+  for (const e of g.enemies) if (e.alive) shadow(e.u - D, e.v - s);
+  for (const b of g.bombs) shadow(b.u - D, b.v - s);
+  shadow(0, 0);
+
+  for (const d of g.depots) {
+    if (d.alive) items.push([d.v - s - (d.u - D), "depot", d.u - D, d.v - s, d.lane]);
+  }
+  for (const e of g.enemies) if (e.alive) items.push([e.v - s - (e.u - D), "enemy", e.u - D, e.v - s, e]);
+  for (const b of g.bullets) items.push([b.v - s - (b.u - D), "bullet", b.u - D, b.v - s, b.z]);
+  for (const b of g.ebullets) items.push([b.v - s - (b.u - D), "ebullet", b.u - D, b.v - s, b.z]);
+  for (const m of g.pmissiles) items.push([m.v - s - (m.u - D), "pmissile", m.u - D, m.v - s, m.z]);
+  for (const b of g.bombs) items.push([b.v - s - (b.u - D), "bomb", b.u - D, b.v - s, b.z]);
+  items.push([0, "plane", 0, 0, g.z]);
+
+  items.sort((a, b) => a[0] - b[0]);
+  for (const it of items) {
+    const [, kind, du, dv, extra] = it;
+    if (kind === "tree") drawTree(du, dv);
+    else if (kind === "cactus") drawCactus(du, dv);
+    else if (kind === "depot") drawDepot(du, dv, extra);
+    else if (kind === "enemy") drawEnemy(extra, du, dv);
+    else if (kind === "bullet") {
+      const a = project(du, dv, extra), b = project(du - 4, dv, extra);
+      ctx.strokeStyle = "rgb(255,240,120)"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    } else if (kind === "ebullet") {
+      const a = project(du, dv, extra);
+      ctx.fillStyle = "rgb(255,90,80)"; ctx.beginPath(); ctx.arc(a[0], a[1], 3, 0, Math.PI * 2); ctx.fill();
+    } else if (kind === "pmissile") {
+      const a = project(du, dv, extra), b = project(du - 6, dv, extra);
+      ctx.strokeStyle = "rgb(240,240,255)"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      ctx.fillStyle = "rgb(255,150,60)"; ctx.beginPath(); ctx.arc(b[0], b[1], 2, 0, Math.PI * 2); ctx.fill();
+    } else if (kind === "bomb") {
+      const a = project(du, dv, extra);
+      ctx.fillStyle = "rgb(40,40,44)"; ctx.beginPath(); ctx.arc(a[0], a[1], 3, 0, Math.PI * 2); ctx.fill();
+    } else if (kind === "plane") {
+      drawPlayer(g);
+    }
+  }
+  drawFx(g);
+}
+
+function drawStrips(g, pal) {
+  const L = g.level.len;
+  const deck = g.level.biome === "water";
+  const half = deck ? 12 : 7;
+  const zones = [[-220, 0, 7], [L - LAND_LEN, L, half]];
+  for (const [ua, ub, h] of zones) {
+    const poly = [project(ua - g.D, -h - g.s, 0), project(ub - g.D, -h - g.s, 0),
+                  project(ub - g.D, h - g.s, 0), project(ua - g.D, h - g.s, 0)];
+    if (!onScreen(poly)) continue;
+    ctx.beginPath();
+    poly.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+    ctx.fillStyle = deck ? "rgb(120,120,128)" : rgb(pal.strip);
+    ctx.fill();
+    if (deck) { ctx.strokeStyle = "rgb(200,200,210)"; ctx.lineWidth = 2; ctx.stroke(); }
+    ctx.strokeStyle = "rgb(235,235,240)";
+    if (deck) {
+      ctx.lineWidth = 1;
+      for (let uu = Math.ceil(ua); uu < ub; uu += 40) {
+        const a = project(uu - g.D, -half + 2 - g.s, 0), b = project(uu - g.D, half - 2 - g.s, 0);
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      }
+    } else {
+      ctx.lineWidth = 2;
+      for (let uu = Math.ceil(ua) + 10; uu < ub; uu += 60) {
+        const a = project(uu - g.D, -g.s, 0), b = project(uu + 30 - g.D, -g.s, 0);
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      }
+    }
+  }
+}
+
+function drawTree(du, dv) {
+  const trunk = project(du, dv, 0), t2 = project(du, dv, 5), crown = project(du, dv, 11);
+  ctx.strokeStyle = "rgb(90,60,35)"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(trunk[0], trunk[1]); ctx.lineTo(t2[0], t2[1]); ctx.stroke();
+  ctx.fillStyle = "rgb(30,86,40)"; ctx.strokeStyle = INK; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(crown[0], crown[1], 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+}
+
+function drawCactus(du, dv) {
+  const a = project(du, dv, 0), b = project(du, dv, 9), c = project(du, dv, 5);
+  ctx.strokeStyle = "rgb(60,120,60)"; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(c[0], c[1]); ctx.lineTo(c[0] + 6, c[1] - 4); ctx.stroke();
+}
+
+function drawDepot(du, dv, lane) {
+  const ground = [project(du - 24, dv - 10, 0), project(du + 24, dv - 10, 0),
+                  project(du + 24, dv + 10, 0), project(du - 24, dv + 10, 0)];
+  const top = [project(du - 24, dv - 10, 10), project(du + 24, dv - 10, 10),
+               project(du + 24, dv + 10, 10), project(du - 24, dv + 10, 10)];
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    ctx.beginPath();
+    ctx.moveTo(ground[i][0], ground[i][1]); ctx.lineTo(ground[j][0], ground[j][1]);
+    ctx.lineTo(top[j][0], top[j][1]); ctx.lineTo(top[i][0], top[i][1]); ctx.closePath();
+    ctx.fillStyle = "rgb(120,120,120)"; ctx.fill();
+  }
+  ctx.beginPath();
+  top.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+  ctx.fillStyle = "rgb(235,200,60)"; ctx.fill();
+  ctx.strokeStyle = "rgb(200,40,40)"; ctx.lineWidth = 2; ctx.stroke();
+  // the floor this depot refuels at
+  const laneCol = lane === HIGH_Z ? CYAN : ORANGE;
+  const a = project(du, dv, 0), b = project(du, dv, lane);
+  ctx.strokeStyle = laneCol; ctx.lineWidth = 2;
+  for (let k = 0; k < 10; k += 2) {
+    const p = [a[0] + (b[0] - a[0]) * k / 10, a[1] + (b[1] - a[1]) * k / 10];
+    const q = [a[0] + (b[0] - a[0]) * (k + 1) / 10, a[1] + (b[1] - a[1]) * (k + 1) / 10];
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+  }
+  ctx.fillStyle = laneCol; ctx.beginPath(); ctx.arc(b[0], b[1], 4, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawEnemy(e, du, dv) {
+  if (e.kind === "mig") {
+    drawJet(ctx, (x, y, z) => project(du + x, dv + y, e.z + z), "swept", "rgb(176,44,44)", "rgb(120,24,24)", 1, -1);
+  } else if (e.kind === "bomber") {
+    drawJet(ctx, (x, y, z) => project(du + x, dv + y, e.z + z), "flat", "rgb(110,110,120)", "rgb(80,80,92)", 1.8, -1);
+  } else {
+    const tip = project(du, dv, e.z), tail = project(du + 6, dv, e.z);
+    ctx.strokeStyle = "rgb(220,220,225)"; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(tail[0], tail[1]); ctx.lineTo(tip[0], tip[1]); ctx.stroke();
+    ctx.fillStyle = "rgb(255,150,60)"; ctx.beginPath(); ctx.arc(tail[0], tail[1], 3, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function drawPlayer(g) {
+  const ac = AIRCRAFT[g.kind];
+  const z = g.z;
+  drawJet(ctx, (x, y, zz) => project(x, y, z + zz), ac.shape, ac.color, ac.accent, 1.1, 1);
+}
+
+function drawFx(g) {
+  for (const f of g.fx) {
+    const [x, y] = project(f.u - g.D, f.v - g.s, f.z);
+    const k = f.t / f.max;
+    const r = f.big ? 6 + 26 * k : 4 + 16 * k;
+    ctx.fillStyle = k < 0.6 ? `rgb(255,${Math.round(200 * (1 - k))},60)` : "rgb(120,110,100)";
+    ctx.beginPath(); ctx.arc(x, y, Math.max(2, r), 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function text(s, x, y, color, font, align) {
+  ctx.font = font || "18px system-ui, sans-serif";
+  ctx.textAlign = align || "left";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = "rgba(10,12,18,0.9)";
+  ctx.fillText(s, x + 2, y + 2);
+  ctx.fillStyle = color || TEXT;
+  ctx.fillText(s, x, y);
+}
+
+function bar(x, y, w, label, frac, color) {
+  text(label, x, y - 2, MUTED, "16px system-ui, sans-serif");
+  ctx.fillStyle = "rgb(40,40,50)";
+  roundRect(x + 60, y, w - 60, 12, 4); ctx.fill();
+  ctx.fillStyle = color;
+  roundRect(x + 60, y, (w - 60) * clamp(frac, 0, 1), 12, 4); ctx.fill();
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function drawHud(g) {
+  const ac = AIRCRAFT[g.kind];
+  const L = g.level.len;
+  text(`SCORE ${String(g.score).padStart(6, "0")}`, 16, 12, TEXT, "bold 24px system-ui, sans-serif");
+  text(`${g.level.name}  ${g.levelIndex + 1}/${LEVELS.length}  -  ${ac.name}`, 16, 44, MUTED);
+  text(`PLANES x${g.lives}`, 16, 66, MUTED);
+
+  bar(W - 236, 14, 220, "HULL", g.hull / ac.hull, GREEN);
+  const frac = g.fuel / ac.fuel;
+  bar(W - 236, 44, 220, "FUEL", frac, frac > 0.25 ? GOLD : RED);
+  text(`MISSILES ${g.ammo}`, W - 236, 74, MUTED);
+
+  const prog = clamp(g.D / L, 0, 1);
+  ctx.fillStyle = "rgb(40,40,50)"; roundRect(W / 2 - 200, 16, 400, 8, 4); ctx.fill();
+  ctx.fillStyle = "rgb(120,200,240)"; roundRect(W / 2 - 200, 16, 400 * prog, 8, 4); ctx.fill();
+  text("STRIP", W / 2, 28, MUTED, "14px system-ui, sans-serif", "center");
+
+  let floor;
+  if (g.onGround) floor = "TAKE-OFF";
+  else if (g.zt === HIGH_Z && g.z < HIGH_Z - 1) floor = "CLIMBING";
+  else if (g.zt === LOW_Z && g.z > LOW_Z + 1) floor = "DESCENDING";
+  else floor = g.z > (LOW_Z + HIGH_Z) / 2 ? "HIGH" : "LOW";
+  text(`${floor}   ${Math.trunc(g.v * 3.6)} km/h`, W / 2, H - 44, TEXT, "bold 24px system-ui, sans-serif", "center");
+
+  if (g.refuelling) text("REFUELLING", W / 2, 52, GOLD, "bold 24px system-ui, sans-serif", "center");
+  if (g.msgT > 0 && g.msg) text(g.msg, W / 2, H * 0.3, TEXT, "bold 24px system-ui, sans-serif", "center");
+  text("arrows: floor / slide   Space: cannon   X: missile   Esc: menu", 16, H - 22, MUTED, "15px system-ui, sans-serif");
+}
+
+function drawCenter(title, sub) {
+  ctx.fillStyle = "rgba(0,0,0,0.6)";
+  ctx.fillRect(0, H / 2 - 75, W, 150);
+  text(title, W / 2, H / 2 - 50, GOLD, "bold 60px system-ui, sans-serif", "center");
+  text(sub, W / 2, H / 2 + 20, TEXT, "bold 24px system-ui, sans-serif", "center");
+}
+
+// Menu layout (also used for taps)
+const CARDS = [0, 1, 2].map(i => ({ x: W / 2 - 340 + i * 240, y: 190, w: 220, h: 300 }));
+const FLY_BTN = { x: W / 2 - 110, y: H - 116, w: 220, h: 56 };
+
+function drawMenu(g) {
+  const grd = ctx.createLinearGradient(0, 0, 0, H);
+  grd.addColorStop(0, "rgb(90,140,210)");
+  grd.addColorStop(1, "rgb(210,225,245)");
+  ctx.fillStyle = grd; ctx.fillRect(0, 0, W, H);
+  text("SKY PATH", W / 2, 50, "rgb(30,35,50)", "bold 64px system-ui, sans-serif", "center");
+  text("River raid style flight shooter", W / 2, 124, "rgb(30,35,50)", "bold 24px system-ui, sans-serif", "center");
+  g.kinds.forEach((key, i) => {
+    const ac = AIRCRAFT[key], c = CARDS[i];
+    ctx.fillStyle = "rgb(25,30,45)"; roundRect(c.x, c.y, c.w, c.h, 10); ctx.fill();
+    ctx.strokeStyle = i === g.choice ? GOLD : "rgb(80,90,110)"; ctx.lineWidth = 3;
+    roundRect(c.x, c.y, c.w, c.h, 10); ctx.stroke();
+    const cx = c.x + c.w / 2, cy = c.y + 90;
+    drawJet(ctx, (du, dv, z) => [cx + du * 4, cy + dv * 2.6 - z], ac.shape, ac.color, ac.accent, 1.0, 1);
+    text(key, cx, c.y + 150, i === g.choice ? GOLD : TEXT, "bold 26px system-ui, sans-serif", "center");
+    const lines = [ac.name, `hull ${ac.hull}   fuel ${ac.fuel}`, `missiles ${ac.missiles}`, `detected at ${ac.detect} m`];
+    lines.forEach((ln, k) => text(ln, cx, c.y + 186 + k * 24, MUTED, "16px system-ui, sans-serif", "center"));
+  });
+  ctx.fillStyle = "rgb(30,35,50)";
+  roundRect(FLY_BTN.x, FLY_BTN.y, FLY_BTN.w, FLY_BTN.h, 10); ctx.fill();
+  text("FLY", FLY_BTN.x + FLY_BTN.w / 2, FLY_BTN.y + 14, TEXT, "bold 26px system-ui, sans-serif", "center");
+  text("Left / Right choose plane   Enter to fly   tap a card, then FLY", W / 2, H - 60, "rgb(30,35,50)", "bold 18px system-ui, sans-serif", "center");
+}
+
+const backLink = document.querySelector("a.back");
+function render(g) {
+  backLink.style.display = g.state === "menu" ? "" : "none";
+  if (g.state === "menu") { drawMenu(g); return; }
+  drawWorld(g);
+  if (g.state === "over") { drawHud(g); drawCenter("GAME OVER", `score ${g.score}    tap or Enter for menu`); }
+  else if (g.state === "win") { drawHud(g); drawCenter("MISSION COMPLETE", `score ${g.score}    tap or Enter for menu`); }
+  else drawHud(g);
+  if (touchUI && g.state === "play") drawPads();
+}
+
+// --------------------------------------------------------------------- input --
+const KEY_NAMES = {
+  ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+  " ": "fire", x: "missile", X: "missile", Enter: "enter", Escape: "esc",
+};
+const HELD_KEYS = { ArrowLeft: "left", ArrowRight: "right", " ": "fire" };
+const heldKeys = new Set();
+const pressedKeys = new Set();
+const heldTouch = new Set();
+const pressedTouch = new Set();
+let touchUI = false;
+
+// Pads: positions in canvas pixels. left/right/fire are held; up/down/missile are taps.
+const PADS = {
+  up:    { x: 110, y: H - 190, r: 32, kind: "tap" },
+  down:  { x: 110, y: H - 50, r: 32, kind: "tap" },
+  left:  { x: 56, y: H - 120, r: 32, kind: "held" },
+  right: { x: 164, y: H - 120, r: 32, kind: "held" },
+  fire:  { x: W - 190, y: H - 100, r: 50, kind: "held" },
+  missile: { x: W - 80, y: H - 220, r: 40, kind: "tap" },
+};
+const MENU_BTN = { x: W - 130, y: 96, w: 118, h: 28 };
+
+function drawPads() {
+  ctx.save();
+  ctx.globalAlpha = 0.45;
+  for (const [name, p] of Object.entries(PADS)) {
+    const on = heldTouch.has(name);
+    ctx.fillStyle = on ? "rgb(255,205,90)" : "rgb(30,36,52)";
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgb(240,240,245)"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = on ? INK : TEXT;
+    ctx.font = "bold 14px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const label = { up: "UP", down: "DOWN", left: "<", right: ">", fire: "FIRE", missile: "MSL" }[name];
+    ctx.fillText(label, p.x, p.y);
+  }
+  ctx.restore();
+  ctx.textBaseline = "top"; ctx.textAlign = "left";
+}
+
+function toCanvas(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+}
+
+function padAt(x, y) {
+  for (const [name, p] of Object.entries(PADS)) {
+    if (Math.hypot(x - p.x, y - p.y) <= p.r + 6) return name;
+  }
+  return null;
+}
+
+const pointerPads = new Map();   // pointerId -> pad name
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "touch") touchUI = true;
+  const { x, y } = toCanvas(e);
+  if (game.state === "menu") {
+    CARDS.forEach((c, i) => {
+      if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) game.choice = i;
+    });
+    if (x >= FLY_BTN.x && x <= FLY_BTN.x + FLY_BTN.w && y >= FLY_BTN.y && y <= FLY_BTN.y + FLY_BTN.h) {
+      pressedTouch.add("pick");
+    }
+    return;
+  }
+  if (game.state === "over" || game.state === "win") { pressedTouch.add("pick"); return; }
+  if (game.state === "play" && x >= MENU_BTN.x && x <= MENU_BTN.x + MENU_BTN.w &&
+      y >= MENU_BTN.y && y <= MENU_BTN.y + MENU_BTN.h) {
+    pressedTouch.add("esc");
+    return;
+  }
+  const name = padAt(x, y);
+  if (!name) return;
+  pointerPads.set(e.pointerId, name);
+  if (PADS[name].kind === "held") heldTouch.add(name);
+  else pressedTouch.add(name);
+  canvas.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+
+function releasePointer(e) {
+  const name = pointerPads.get(e.pointerId);
+  if (name) {
+    pointerPads.delete(e.pointerId);
+    if (PADS[name].kind === "held") {
+      // only release if no other pointer still holds this pad
+      if (![...pointerPads.values()].includes(name)) heldTouch.delete(name);
+    }
+  }
+}
+canvas.addEventListener("pointerup", releasePointer);
+canvas.addEventListener("pointercancel", releasePointer);
+
+window.addEventListener("keydown", e => {
+  const name = KEY_NAMES[e.key];
+  if (!name) return;
+  e.preventDefault();
+  if (HELD_KEYS[e.key]) heldKeys.add(HELD_KEYS[e.key]);
+  if (!e.repeat) pressedKeys.add(name);
+});
+window.addEventListener("keyup", e => {
+  if (HELD_KEYS[e.key]) heldKeys.delete(HELD_KEYS[e.key]);
+});
+window.addEventListener("blur", () => { heldKeys.clear(); heldTouch.clear(); });
+
+// --------------------------------------------------------------------- loop --
+let last = performance.now();
+let acc = 0;
+const STEP = 1 / 60;
+
+function frame(now) {
+  acc += Math.min(0.1, (now - last) / 1000);
+  last = now;
+  while (acc >= STEP) {
+    const held = new Set([...heldKeys, ...heldTouch]);
+    const pressed = new Set([...pressedKeys, ...pressedTouch]);
+    pressedKeys.clear();
+    pressedTouch.clear();
+    game.update(STEP, held, pressed);
+    acc -= STEP;
+  }
+  render(game);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

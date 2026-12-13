@@ -12,6 +12,7 @@ O objetivo do projeto é levar a sensação e a jogabilidade de jogos antigos de
 |------|--------------------|---------------------------|--------------|
 | **EMBERHOLD** — dungeon crawler isométrico | [Jogar agora](games/emberhold/) | [Versão Python](games/emberhold/python/README.pt-BR.md) | [Notas de design](docs/EMBERHOLD.pt-BR.md) |
 | **SLIPSTREAM** — jogo de corrida isométrico | [Jogar agora](games/slipstream/) | [Versão Python](games/slipstream/python/README.pt-BR.md) | [Notas de design](docs/SLIPSTREAM.pt-BR.md) |
+| **SKY PATH** — jogo de tiro de voo estilo River Raid | [Jogar agora](games/skypath/) | [Versão Python](games/skypath/python/README.pt-BR.md) | [Notas de design](docs/SKYPATH.pt-BR.md) |
 
 Mais jogos serão adicionados com o tempo. Veja [Como adicionar um jogo](docs/ADDING_GAMES.pt-BR.md) para saber como o projeto é organizado.
 
@@ -62,6 +63,13 @@ games/
       tracks_data.py        Traçados dos circuitos
       run-slipstream.ps1    Instalação e inicializador
       build-slipstream-exe.ps1  Gera um único SLIPSTREAM.exe
+  skypath/
+    index.html              SKY PATH para a web
+    python/                 SKY PATH para Python / Windows
+      skypath.py            O jogo
+      run-skypath.ps1       Instalação e inicializador
+      requirements.txt
+      README.pt-BR.md
       requirements.txt
       README.md / README.pt-BR.md
 docs/
