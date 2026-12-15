@@ -44,7 +44,11 @@ Os depósitos passam por você a cada 430 m, nas faixas alta ou baixa. Uma linha
 
 - Passe sobre um depósito no andar certo para reabastecer a 40 unidades por segundo enquanto passa.
 - No andar errado o depósito não faz nada, e o avião não sofre dano.
-- Tiros baixos (o canhão ou um míssil) podem destruir um depósito. Um depósito destruído não reabastece o avião.
+- Depósitos não causam dano ao voar sobre eles. Tiros disparados no andar baixo (canhão, ou um míssil voando baixo) podem destruir um depósito, e um depósito destruído não reabastece o avião. Tiros no andar alto passam por cima dos depósitos.
+
+## Construções no solo
+
+Nas fases do deserto e da floresta, há construções no caminho cerca de a cada 260 m, em faixas aleatórias pelo caminho. Elas têm 20 m de altura. Um avião no andar baixo que bater em uma delas cai. Um avião no andar alto passa por cima. As construções não podem ser destruídas.
 
 ## Inimigos
 

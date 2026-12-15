@@ -35,6 +35,8 @@ CORR = 110.0                  # lateral limit from the centreline (m)
 TILE = 16.0
 SPAWN = 400.0                 # enemies appear this far ahead of the plane
 DEPOT_GAP = 430.0
+BUILD_GAP = 260.0             # average distance between ground buildings (m)
+BUILD_H = 20.0               # building height: a plane below this floor crashes into it
 REFUEL_RATE = 40.0            # fuel per second while over a depot at the right floor
 FUEL_DRAIN = 1.0              # fuel per second in the air
 MIG_VU = -80.0
@@ -183,8 +185,10 @@ class Game:
         self.bullets = []
         self.pmissiles = []
         self.depots = []
+        self.buildings = []
         self.fx = []
         self.next_depot = 260.0
+        self.next_building = 300.0
         self.timers = {"mig": 3.0, "bomber": 8.0, "emissile": 6.0}
         self.state = "play"
         if not fresh:
@@ -348,6 +352,12 @@ class Game:
             self.depots.append({"u": self.next_depot, "v": rng.uniform(-60, 60),
                                 "lane": rng.choice((LOW_Z, HIGH_Z)), "alive": True})
             self.next_depot += DEPOT_GAP
+        # ground buildings (desert and forest only): low-floor planes crash into them
+        if self.level["biome"] != "water":
+            while self.D + SPAWN >= self.next_building:
+                self.buildings.append({"u": self.next_building, "v": rng.uniform(-70, 70),
+                                       "hl": rng.uniform(8, 12), "hw": rng.uniform(6, 9), "alive": True})
+                self.next_building += rng.uniform(0.8, 1.2) * BUILD_GAP
         # enemies
         self.timers["mig"] -= dt
         if self.timers["mig"] <= 0:
@@ -466,7 +476,7 @@ class Game:
                     break
             if shot.get("used"):
                 continue
-            if shot["z"] <= LOW_Z + 3 or shot in self.pmissiles:
+            if shot["z"] <= LOW_Z + 3:
                 for d in self.depots:
                     if d["alive"] and abs(d["u"] - shot["u"]) < 10 and abs(d["v"] - shot["v"]) < 12:
                         shot["used"] = True
@@ -479,6 +489,11 @@ class Game:
 
         if self.on_ground:
             return
+        # ground buildings: any plane below the building top crashes
+        for b in self.buildings:
+            if abs(b["u"] - D) < b["hl"] + 3 and abs(b["v"] - s) < b["hw"] + 3 and z < BUILD_H:
+                self.crash("hit a building")
+                return
         # enemy shots and ramming
         for b in self.ebullets:
             if abs(b["u"] - D) < 5 and abs(b["v"] - s) < 5 and abs(b["z"] - z) < 6:
@@ -602,10 +617,14 @@ class Game:
             self.blit_shadow(b["u"] - D, b["v"] - s)
         self.blit_shadow(0, 0)
 
+        for b in self.buildings:
+            self.blit_shadow(b["u"] - D, b["v"] - s)
         for d in self.depots:
             if d["alive"]:
                 du, dv = d["u"] - D, d["v"] - s
                 items.append((dv - du, "depot", du, dv, d["lane"]))
+        for b in self.buildings:
+            items.append((b["v"] - s - (b["u"] - D), "building", b["u"] - D, b["v"] - s, b))
         for e in self.enemies:
             if e["alive"]:
                 items.append((e["v"] - s - (e["u"] - D), "enemy", e["u"] - D, e["v"] - s, e))
@@ -628,6 +647,8 @@ class Game:
                 self.draw_cactus(it[2], it[3])
             elif kind == "depot":
                 self.draw_depot(it[2], it[3], it[4])
+            elif kind == "building":
+                self.draw_building(it[4], it[2], it[3])
             elif kind == "enemy":
                 self.draw_enemy(it[4], it[2], it[3])
             elif kind == "bullet":
@@ -692,6 +713,23 @@ class Game:
         pygame.draw.line(self.surf, (60, 120, 60), a, b, 5)
         c = project(du, dv, 5)
         pygame.draw.line(self.surf, (60, 120, 60), c, (c[0] + 6, c[1] - 4), 3)
+
+    def draw_building(self, b, du, dv):
+        hl, hw = b["hl"], b["hw"]
+        base = [(du - hl, dv - hw), (du + hl, dv - hw), (du + hl, dv + hw), (du - hl, dv + hw)]
+        top = [project(x, y, BUILD_H) for x, y in base]
+        ground = [project(x, y, 0) for x, y in base]
+        if self.level["biome"] == "desert":
+            side, roof = (170, 130, 90), (205, 165, 115)
+        else:
+            side, roof = (110, 110, 115), (150, 150, 155)
+        for i in range(4):
+            j = (i + 1) % 4
+            quad = [ground[i], ground[j], top[j], top[i]]
+            pygame.draw.polygon(self.surf, side, quad)
+            pygame.draw.polygon(self.surf, INK, quad, 1)
+        pygame.draw.polygon(self.surf, roof, top)
+        pygame.draw.polygon(self.surf, INK, top, 1)
 
     def draw_depot(self, du, dv, lane):
         surf = self.surf

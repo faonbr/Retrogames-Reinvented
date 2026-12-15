@@ -29,6 +29,8 @@ const LOW_Z = 12, HIGH_Z = 42;                   // the two flight floors (metre
 const ALT_RATE = 22, CRUISE = 140, ACCEL = 35, TAKEOFF_V = 60, LAND_V = 60;
 const LAND_LEN = 600, LAND_MAX_V = 80, CORR = 110, TILE = 16, SPAWN = 400;
 const DEPOT_GAP = 430, REFUEL_RATE = 40, FUEL_DRAIN = 1;
+const BUILD_GAP = 260;      // average distance between ground buildings (m)
+const BUILD_H = 20;         // building height: a plane below this floor crashes into it
 const MIG_VU = -80, BULLET_VU = 620, EBULLET_VU = -300;
 const PMISSILE_SPEED = 320, EMISSILE_SPEED = 230, BOMB_FALL = 30;
 
@@ -142,8 +144,8 @@ class Game {
     this.D = 0; this.s = 0; this.z = 0; this.zt = LOW_Z; this.v = 0; this.vz = 0;
     this.onGround = true; this.cool = 0; this.refuelling = false; this.levelT = 0;
     this.enemies = []; this.ebullets = []; this.bombs = []; this.bullets = [];
-    this.pmissiles = []; this.depots = []; this.fx = [];
-    this.nextDepot = 260;
+    this.pmissiles = []; this.depots = []; this.buildings = []; this.fx = [];
+    this.nextDepot = 260; this.nextBuilding = 300;
     this.timers = { mig: 3.0, bomber: 8.0, emissile: 6.0 };
     this.state = "play";
     if (!fresh) this.say(`${this.level.name.toUpperCase()} - take off`, 2.5);
@@ -283,6 +285,13 @@ class Game {
       this.depots.push({ u: this.nextDepot, v: this.uni(-60, 60), lane: this.choose([LOW_Z, HIGH_Z]), alive: true });
       this.nextDepot += DEPOT_GAP;
     }
+    if (this.level.biome !== "water") {
+      while (this.D + SPAWN >= this.nextBuilding) {
+        this.buildings.push({ u: this.nextBuilding, v: this.uni(-70, 70),
+                              hl: this.uni(8, 12), hw: this.uni(6, 9), alive: true });
+        this.nextBuilding += this.uni(0.8, 1.2) * BUILD_GAP;
+      }
+    }
     this.timers.mig -= dt;
     if (this.timers.mig <= 0) {
       this.timers.mig = 2.6 * rate;
@@ -398,7 +407,7 @@ class Game {
         }
       }
       if (shot.used) continue;
-      if (shot.isMissile || shot.z <= LOW_Z + 3) {
+      if (shot.z <= LOW_Z + 3) {
         for (const d of this.depots) {
           if (d.alive && Math.abs(d.u - shot.u) < 10 && Math.abs(d.v - shot.v) < 12) {
             shot.used = true;
@@ -414,6 +423,12 @@ class Game {
     this.pmissiles = this.pmissiles.filter(m => !m.used);
 
     if (this.onGround) return;
+    for (const b of this.buildings) {
+      if (Math.abs(b.u - D) < b.hl + 3 && Math.abs(b.v - s) < b.hw + 3 && z < BUILD_H) {
+        this.crash("hit a building");
+        return;
+      }
+    }
     for (const b of this.ebullets) {
       if (Math.abs(b.u - D) < 5 && Math.abs(b.v - s) < 5 && Math.abs(b.z - z) < 6) {
         b.life = 0;
@@ -468,8 +483,10 @@ const ctx = canvas.getContext("2d");
 const game = new Game(Math.floor(Math.random() * 1e9));
 window.skypath = game;   // exposed for tests
 
+let curLevelBiome = "desert";
 function drawWorld(g) {
   const lv = g.level;
+  curLevelBiome = lv.biome;
   const pal = PALETTE[lv.biome];
   ctx.fillStyle = lv.sky;
   ctx.fillRect(0, 0, W, H);
@@ -513,9 +530,11 @@ function drawWorld(g) {
   for (const b of g.bombs) shadow(b.u - D, b.v - s);
   shadow(0, 0);
 
+  for (const b of g.buildings) shadow(b.u - D, b.v - s);
   for (const d of g.depots) {
     if (d.alive) items.push([d.v - s - (d.u - D), "depot", d.u - D, d.v - s, d.lane]);
   }
+  for (const b of g.buildings) items.push([b.v - s - (b.u - D), "building", b.u - D, b.v - s, b]);
   for (const e of g.enemies) if (e.alive) items.push([e.v - s - (e.u - D), "enemy", e.u - D, e.v - s, e]);
   for (const b of g.bullets) items.push([b.v - s - (b.u - D), "bullet", b.u - D, b.v - s, b.z]);
   for (const b of g.ebullets) items.push([b.v - s - (b.u - D), "ebullet", b.u - D, b.v - s, b.z]);
@@ -529,6 +548,7 @@ function drawWorld(g) {
     if (kind === "tree") drawTree(du, dv);
     else if (kind === "cactus") drawCactus(du, dv);
     else if (kind === "depot") drawDepot(du, dv, extra);
+    else if (kind === "building") drawBuilding(extra, du, dv);
     else if (kind === "enemy") drawEnemy(extra, du, dv);
     else if (kind === "bullet") {
       const a = project(du, dv, extra), b = project(du - 4, dv, extra);
@@ -598,6 +618,27 @@ function drawCactus(du, dv) {
   ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
   ctx.lineWidth = 3;
   ctx.beginPath(); ctx.moveTo(c[0], c[1]); ctx.lineTo(c[0] + 6, c[1] - 4); ctx.stroke();
+}
+
+function drawBuilding(b, du, dv) {
+  const hl = b.hl, hw = b.hw;
+  const base = [[du - hl, dv - hw], [du + hl, dv - hw], [du + hl, dv + hw], [du - hl, dv + hw]];
+  const top = base.map(([x, y]) => project(x, y, BUILD_H));
+  const ground = base.map(([x, y]) => project(x, y, 0));
+  const desert = curLevelBiome === "desert";
+  const side = desert ? "rgb(170,130,90)" : "rgb(110,110,115)";
+  const roof = desert ? "rgb(205,165,115)" : "rgb(150,150,155)";
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    ctx.beginPath();
+    ctx.moveTo(ground[i][0], ground[i][1]); ctx.lineTo(ground[j][0], ground[j][1]);
+    ctx.lineTo(top[j][0], top[j][1]); ctx.lineTo(top[i][0], top[i][1]); ctx.closePath();
+    ctx.fillStyle = side; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.stroke();
+  }
+  ctx.beginPath();
+  top.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+  ctx.fillStyle = roof; ctx.fill(); ctx.stroke();
 }
 
 function drawDepot(du, dv, lane) {

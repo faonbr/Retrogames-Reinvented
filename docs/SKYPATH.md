@@ -44,7 +44,11 @@ Depots scroll toward you every 430 m, in the high or low lane. A cyan (high) or 
 
 - Fly over a depot at the matching floor to refuel at 40 fuel per second while you pass.
 - At the wrong floor the depot does nothing, and the plane takes no damage.
-- Low shots (the cannon, or a missile) can destroy a depot. A destroyed depot cannot refuel the plane.
+- Depots are harmless to fly over. Shots fired at the low floor (cannon, or a missile flying low) can destroy a depot, and a destroyed depot cannot refuel the plane. High-floor shots pass over depots.
+
+## Ground buildings
+
+On the desert and forest levels, buildings stand on the path about every 260 m, in random lanes across the path. They are 20 m tall. A plane on the low floor that flies into one crashes. A plane on the high floor passes over them. Buildings cannot be destroyed.
 
 ## Enemies
 
