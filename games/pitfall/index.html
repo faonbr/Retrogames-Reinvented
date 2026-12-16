@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pitfall Reinvented</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1a10; overflow: hidden;
+               font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; width: min(100vw, 160vh); height: auto; touch-action: none;
+           user-select: none; -webkit-user-select: none; }
+  a.back { position: fixed; left: 12px; top: 10px; color: #ffcd5a; font-size: 14px; text-decoration: none;
+           background: rgba(0,0,0,.35); padding: 4px 10px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<a class="back" href="../../">&larr; All games</a>
+<canvas id="c" width="1024" height="640"></canvas>
+<script>
+"use strict";
+
+// ---------------------------------------------------------------- constants --
+const W = 1024, H = 640;
+const SUB = 2;
+const K = 3.2, C = 0.6325, CK = C * K;
+const VX = W * 0.25, VY = H * 0.75;    // the runner stays halfway between the corner and the centre
+
+const RUN = 16, SLIDE = 8, CORR = 40, GRAV = 9.8;
+const JUMP_VZ = 7.5, LAUNCH_VZ = 2;
+const VINE_L = 4, VINE_Z = 8, HAND = 1.8, GRAB_RANGE = 3, GRAB_OMEGA = 1.5;
+const PLAYER_HALF = 0.8, INVULN = 1, MAX_HEALTH = 100, CHECK_GAP = 300;
+const JAG_SPEED = 14, BIRD_SPEED = 12;
+
+const TEXT = "#f0f5f0", MUTED = "#aac8aa", GOLD = "#ffcd5a", RED = "#eb5046";
+const GREEN = "#64dc78", INK = "#141a14";
+
+const STAGES = [
+  { name: "Stage 1: Forest edge", len: 900, density: 0.8, seed: 11, sky: [150, 205, 185] },
+  { name: "Stage 2: Deep jungle", len: 1000, density: 1.0, seed: 22, sky: [120, 190, 160] },
+  { name: "Stage 3: River temple", len: 1100, density: 1.2, seed: 33, sky: [140, 200, 200] },
+];
+
+// Hazard kinds: [zlo, zhi, damage, radius]. A hit needs zlo <= z < zhi.
+const KINDS = {
+  rock: [0, 2.6, 25, 1.6],
+  tree: [0, 5, 30, 1.2],
+  snake: [0, 1.2, 20, 1.2],
+  jaguar: [0, 2, 35, 1.6],
+  bird: [4, 10, 15, 1.6],
+};
+
+// ------------------------------------------------------------------ helpers --
+function project(du, dv, z) { return [VX + (du + dv) * CK, VY + (dv - du) * CK - z * K]; }
+function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+function hash01(i, j, salt) {
+  let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(salt || 0, 982451653)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) & 0xFFFF) / 65535;
+}
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function rgb(c) { return `rgb(${c[0]},${c[1]},${c[2]})`; }
+function onScreen(pts, m = 40) { return pts.some(([x, y]) => x > -m && x < W + m && y > -m && y < H + m); }
+
+function buildStage(idx) {
+  const cfg = STAGES[idx];
+  const rng = mulberry32(cfg.seed);
+  const uni = (a, b) => a + (b - a) * rng();
+  const L = cfg.len;
+  const water = [], vines = [], solids = [], animals = [];
+
+  let u = 180;
+  while (u < L - 170) {
+    let w, vineV;
+    if (rng() < 0.5) {
+      const ln = uni(8, 13), c = uni(-18, 18);
+      w = { kind: "lake", u0: u, u1: u + ln, v0: c - 7, v1: c + 7 };
+      vineV = c;
+    } else {
+      const ln = uni(6, 9);
+      w = { kind: "river", u0: u, u1: u + ln, v0: -CORR - 6, v1: CORR + 6 };
+      vineV = uni(-10, 10);
+    }
+    water.push(w);
+    vines.push({ u: u + (w.u1 - w.u0) / 2, v: vineV, alive: true });
+    u += (w.u1 - w.u0) + uni(140, 200) / cfg.density;
+  }
+  const nearWater = x => water.some(w => x >= w.u0 - 8 && x <= w.u1 + 8);
+
+  u = 60;
+  while (u < L - 60) {
+    u += uni(28, 48) / cfg.density;
+    if (u > L - 60 || nearWater(u)) continue;
+    const r = rng(), v = uni(-30, 30);
+    if (r < 0.3) solids.push({ kind: "rock", u, v, home: u, alive: true });
+    else if (r < 0.55) solids.push({ kind: "tree", u, v, home: u, alive: true });
+    else if (r < 0.75) animals.push({ kind: "snake", u, v: uni(-20, 20), home: u, alive: true, active: false });
+    else if (r < 0.9) animals.push({ kind: "jaguar", u, v, home: u, alive: true, active: false });
+    else animals.push({ kind: "bird", u: u + 30, v, home: u + 30, alive: true, active: false });
+  }
+  return { name: cfg.name, len: L, sky: cfg.sky, water, vines, solids, animals };
+}
+
+// ---------------------------------------------------------------------- game --
+class Game {
+  constructor(seed) {
+    this.rng = mulberry32(seed || 7);
+    this.state = "menu";
+    this.stageIndex = 0;
+    this.stage = buildStage(0);
+    this.lives = 3; this.bonus = 0; this.score = 0;
+    this.msg = ""; this.msgT = 0; this.timer = 0; this.t = 0;
+    this.fx = [];
+    this.beginStage(0, true);
+    this.state = "menu";
+  }
+
+  say(text, sec) { this.msg = text; this.msgT = sec; }
+
+  beginStage(index, fresh) {
+    this.stageIndex = index;
+    this.stage = buildStage(index);
+    this.D = 0; this.s = 0; this.z = 0; this.vz = 0; this.vu = RUN;
+    this.vine = null; this.theta = 0; this.omega = 0;
+    this.health = MAX_HEALTH; this.invuln = 0;
+    this.cpU = 0; this.cpNext = CHECK_GAP;
+    this.levelT = 0; this.fx = [];
+    this.state = "play";
+    if (!fresh) this.say(this.stage.name, 2.5);
+  }
+
+  start() { this.lives = 3; this.bonus = 0; this.score = 0; this.beginStage(0); }
+
+  respawn() {
+    this.D = this.cpU; this.s = 0; this.z = 0; this.vz = 0; this.vu = RUN;
+    this.vine = null; this.health = MAX_HEALTH; this.invuln = INVULN;
+    for (const a of this.stage.animals) { a.alive = true; a.u = a.home; a.active = false; }
+    for (const w of this.stage.vines) w.alive = true;
+    this.state = "play";
+    this.say("CHECKPOINT", 1.5);
+  }
+
+  update(frameDt, held, pressed) {
+    this.t += frameDt;
+    this.msgT = Math.max(0, this.msgT - frameDt);
+    for (const f of this.fx) f.t += frameDt;
+    this.fx = this.fx.filter(f => f.t < f.max);
+
+    if (this.state === "menu") {
+      if (pressed.has("enter") || pressed.has("jump")) this.start();
+      return;
+    }
+    if (this.state === "play" && pressed.has("esc")) { this.state = "menu"; return; }
+    if (this.state === "dead" || this.state === "clear") {
+      this.timer -= frameDt;
+      if (this.timer <= 0) {
+        if (this.state === "clear") {
+          if (this.stageIndex + 1 < STAGES.length) this.beginStage(this.stageIndex + 1);
+          else this.state = "win";
+        } else if (this.lives > 0) this.respawn();
+        else this.state = "over";
+      }
+      return;
+    }
+    if (this.state === "over" || this.state === "win") {
+      if (pressed.has("enter") || pressed.has("jump")) this.state = "menu";
+      return;
+    }
+    const dt = frameDt / SUB;
+    for (let k = 0; k < SUB; k++) {
+      this.sim(dt, held, k === 0 ? pressed : new Set());
+      if (this.state !== "play") break;
+    }
+  }
+
+  sim(dt, held, pressed) {
+    this.levelT += dt;
+    if (this.invuln > 0) this.invuln -= dt;
+    if (held.has("left")) this.s -= SLIDE * dt;
+    if (held.has("right")) this.s += SLIDE * dt;
+    this.s = clamp(this.s, -CORR, CORR);
+
+    if (this.vine) {
+      // swinging on the vine until the player lets go with Space
+      this.omega += (-(GRAV / VINE_L) * Math.sin(this.theta) - 0.05 * this.omega) * dt;
+      this.theta = clamp(this.theta + this.omega * dt, -1.2, 1.2);
+      this.D = this.vine.u + VINE_L * Math.sin(this.theta);
+      this.z = VINE_Z - VINE_L * Math.cos(this.theta) - HAND;
+      this.vz = 0;
+      if (pressed.has("jump")) {
+        // letting go keeps the swing's forward speed
+        this.vu = clamp(VINE_L * this.omega * Math.cos(this.theta), 0, RUN + 4);
+        this.vine = null;
+        this.vz = LAUNCH_VZ;
+      }
+      return;
+    }
+
+    this.D += this.vu * dt;
+    this.score += this.vu * dt / 10;
+    if (this.z > 0 || this.vz !== 0) {
+      if (pressed.has("jump") && this.tryGrab()) return;
+      this.vz -= GRAV * dt;
+      this.z += this.vz * dt;
+      if (this.z <= 0) { this.z = 0; this.vz = 0; this.vu = RUN; }
+    } else if (pressed.has("jump")) {
+      this.vz = JUMP_VZ;
+    }
+
+    this.checkHazards();
+    if (this.state !== "play") return;
+    this.updateAnimals(dt);
+
+    if (this.D >= this.cpNext) {
+      this.cpU = this.D;
+      this.cpNext += CHECK_GAP;
+      this.say("CHECKPOINT", 1.5);
+    }
+    if (this.D >= this.stage.len) this.clearStage();
+  }
+
+  tryGrab() {
+    const hand = this.z + HAND;
+    if (!(VINE_Z - VINE_L - 1 <= hand && hand <= VINE_Z + 1)) return false;
+    for (const w of this.stage.vines) {
+      if (w.alive && Math.abs(w.u - this.D) < GRAB_RANGE && Math.abs(w.v - this.s) < GRAB_RANGE) {
+        this.vine = w;
+        this.theta = Math.asin(clamp((this.D - w.u) / VINE_L, -0.9, 0.9));
+        this.omega = GRAB_OMEGA;
+        this.score += 25;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  checkHazards() {
+    const D = this.D, s = this.s;
+    if (this.z <= 0.05) {
+      for (const w of this.stage.water) {
+        if (w.u0 <= D && D <= w.u1 && w.v0 <= s && s <= w.v1) { this.loseLife("fell in the water"); return; }
+      }
+    }
+    for (const obj of this.stage.solids.concat(this.stage.animals)) {
+      if (!obj.alive) continue;
+      const [zlo, zhi, dmg, r] = KINDS[obj.kind];
+      if (Math.abs(obj.u - D) < r + PLAYER_HALF && Math.abs(obj.v - s) < r + PLAYER_HALF && zlo <= this.z && this.z < zhi) {
+        this.damage(dmg, obj.kind);
+        return;
+      }
+    }
+  }
+
+  updateAnimals(dt) {
+    for (const a of this.stage.animals) {
+      if (!a.alive) continue;
+      const rel = a.u - this.D;
+      if (a.kind === "jaguar") {
+        if (!a.active && rel > 0 && rel < 70) a.active = true;
+        if (a.active) {
+          a.u -= JAG_SPEED * dt;
+          if (rel < -25) a.alive = false;
+        }
+      } else if (a.kind === "bird") {
+        a.u -= BIRD_SPEED * dt;
+        if (rel < -40) a.alive = false;
+      }
+    }
+  }
+
+  damage(amount, why) {
+    if (this.invuln > 0 || this.state !== "play") return;
+    this.health -= amount;
+    this.invuln = INVULN;
+    this.fx.push({ du: 0, dv: 0, z: this.z, t: 0, max: 0.4, big: false });
+    this.say(`HIT: ${why.toUpperCase()}`, 1);
+    if (this.health <= 0) { this.health = 0; this.loseLife("worn out"); }
+  }
+
+  loseLife(reason) {
+    if (this.state !== "play") return;
+    this.vine = null;
+    this.fx.push({ du: 0, dv: 0, z: this.z, t: 0, max: 0.9, big: true });
+    this.lives -= 1;
+    this.state = "dead";
+    this.timer = 1.8;
+    this.say(reason.toUpperCase(), 1.8);
+  }
+
+  clearStage() {
+    const bonus = 200 + Math.trunc(this.health);
+    this.bonus += bonus;
+    this.state = "clear";
+    this.timer = 2.6;
+    this.say(`STAGE CLEAR  +${bonus}`, 2.6);
+  }
+
+  totalScore() { return Math.trunc(this.score) + this.bonus; }
+}
+
+// ----------------------------------------------------------------- drawing --
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const game = new Game(Math.floor(Math.random() * 1e9));
+window.pitfall = game;   // exposed for tests
+
+function poly(pts, fill, stroke, lw) {
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1; ctx.stroke(); }
+}
+function line(a, b, color, w) {
+  ctx.strokeStyle = color; ctx.lineWidth = w || 1;
+  ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+}
+function circle(p, r, fill, stroke) {
+  ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
+}
+function text(s, x, y, color, font, center) {
+  ctx.font = font || "18px system-ui, sans-serif";
+  ctx.textAlign = center ? "center" : "left";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = "rgba(8,12,8,0.9)";
+  ctx.fillText(s, x + 2, y + 2);
+  ctx.fillStyle = color || TEXT;
+  ctx.fillText(s, x, y);
+}
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function drawWorld(g) {
+  const st = g.stage;
+  ctx.fillStyle = rgb(st.sky);
+  ctx.fillRect(0, 0, W, H);
+  const D = g.D, s = g.s;
+  const u0 = Math.floor((D - 160) / 16), u1 = Math.floor((D + 360) / 16);
+  const v0 = Math.floor((s - 280) / 16), v1 = Math.floor((s + 280) / 16);
+  const items = [];
+  for (let i = u0; i <= u1; i++) {
+    for (let j = v0; j <= v1; j++) {
+      const u = i * 16, v = j * 16;
+      const corners = [project(u - D, v - s, 0), project(u + 16 - D, v - s, 0),
+                       project(u + 16 - D, v + 16 - s, 0), project(u - D, v + 16 - s, 0)];
+      if (!onScreen(corners)) continue;
+      const onPath = Math.abs(v + 8) < 12;
+      const col = onPath
+        ? ((i + j) % 2 === 0 ? [150, 110, 60] : [136, 98, 52])
+        : ((i + j) % 2 === 0 ? [62, 122, 52] : [54, 110, 46]);
+      poly(corners, rgb(col));
+      const du = u + 8 - D, dv = v + 8 - s;
+      if (!onPath && hash01(i, j, 1) > 0.7) items.push([dv - du, "palm", du, dv, null]);
+    }
+  }
+
+  // water, drawn flat over the ground
+  for (const w of st.water) {
+    const pts = [project(w.u0 - D, w.v0 - s, 0), project(w.u1 - D, w.v0 - s, 0),
+                 project(w.u1 - D, w.v1 - s, 0), project(w.u0 - D, w.v1 - s, 0)];
+    if (onScreen(pts)) {
+      poly(pts, "rgb(40,120,190)", "rgb(25,85,150)", 3);
+      const cu = (w.u0 + w.u1) / 2 - D;
+      for (let k = 0; k < 3; k++) {
+        const dv = w.v0 + (w.v1 - w.v0) * (k + 1) / 4 - s;
+        line(project(cu - 2, dv, 0), project(cu + 2, dv, 0), "rgb(150,210,240)", 1);
+      }
+    }
+  }
+
+  const shadow = (du, dv) => {
+    const [x, y] = project(du, dv, 0);
+    ctx.fillStyle = "rgba(0,0,0,0.35)";
+    ctx.beginPath(); ctx.ellipse(x, y, 25, 12, 0, 0, Math.PI * 2); ctx.fill();
+  };
+  for (const o of st.solids) if (o.alive) shadow(o.u - D, o.v - s);
+  for (const a of st.animals) if (a.alive) shadow(a.u - D, a.v - s);
+  if (g.state !== "dead") shadow(0, 0);
+
+  for (const o of st.solids) if (o.alive) items.push([o.v - s - (o.u - D), o.kind, o.u - D, o.v - s, null]);
+  for (const a of st.animals) if (a.alive) items.push([a.v - s - (a.u - D), a.kind, a.u - D, a.v - s, null]);
+  for (const w of st.vines) if (w.alive) items.push([w.v - s - (w.u - D), "vine", w.u - D, w.v - s, w]);
+  const gd = st.len - D;
+  items.push([-gd, "gate", gd, 0, null]);
+  items.push([0, "runner", 0, 0, null]);
+  items.sort((a, b) => a[0] - b[0]);
+
+  for (const [, kind, du, dv, extra] of items) {
+    if (kind === "palm") drawPalm(du, dv);
+    else if (kind === "tree") drawTree(du, dv);
+    else if (kind === "rock") drawRock(du, dv);
+    else if (kind === "snake") drawSnake(du, dv);
+    else if (kind === "jaguar") drawJaguar(du, dv);
+    else if (kind === "bird") drawBird(du, dv);
+    else if (kind === "vine") drawVine(g, extra, du, dv);
+    else if (kind === "gate") drawGate(du);
+    else if (kind === "runner") drawRunner(g);
+  }
+  drawFx(g);
+}
+
+function drawPalm(du, dv) {
+  const base = project(du, dv, 0), top = project(du, dv, 8);
+  line(base, top, "rgb(110,80,45)", 4);
+  for (const ang of [-2.6, -1.4, -0.3, 0.9, 2.2]) {
+    line(top, [top[0] + Math.cos(ang) * 14, top[1] + Math.sin(ang) * 8], "rgb(40,110,50)", 4);
+  }
+}
+function drawTree(du, dv) {
+  const t0 = project(du, dv, 0), t5 = project(du, dv, 5), crown = project(du, dv, 7);
+  line(t0, t5, "rgb(100,66,36)", 5);
+  circle(crown, 14, "rgb(34,92,44)", INK);
+}
+function drawRock(du, dv) {
+  const hu = 1.6, hv = 1.6;
+  const base = [[du - hu, dv - hv], [du + hu, dv - hv], [du + hu, dv + hv], [du - hu, dv + hv]];
+  const top = base.map(([x, y]) => project(x, y, 2.6));
+  const ground = base.map(([x, y]) => project(x, y, 0));
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    poly([ground[i], ground[j], top[j], top[i]], "rgb(120,118,122)", INK, 1);
+  }
+  poly(top, "rgb(176,172,176)", INK, 1);
+}
+function drawSnake(du, dv) {
+  const pts = [];
+  for (let k = -3; k <= 3; k++) pts.push(project(du + k * 0.9, dv + (k % 2 ? 0.9 : -0.9), 0.5));
+  ctx.strokeStyle = "rgb(70,160,60)"; ctx.lineWidth = 4;
+  ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
+  circle(pts[pts.length - 1], 3, "rgb(50,130,40)");
+}
+function drawJaguar(du, dv) {
+  const body = [[2.2, -0.9], [-1.6, -0.9], [-1.6, 0.9], [2.2, 0.9]].map(([x, y]) => project(du + x, dv + y, 1));
+  poly(body, "rgb(220,150,50)", INK, 1);
+  circle(project(du + 2.4, dv, 1.8), 6, "rgb(220,150,50)");
+  for (let k = 0; k < 4; k++) circle(project(du - 1 + k * 0.8, dv, 1.2), 2, INK);
+}
+function drawBird(du, dv) {
+  const c = project(du, dv, 7);
+  const flap = Math.floor(game.t * 8) % 2 ? 6 : -2;
+  ctx.strokeStyle = "rgb(30,30,30)"; ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(c[0] - 10, c[1] + flap); ctx.lineTo(c[0], c[1] - 3); ctx.lineTo(c[0] + 10, c[1] + flap);
+  ctx.stroke();
+}
+function drawVine(g, w, du, dv) {
+  const pivot = project(du, dv, VINE_Z);
+  const bottom = project(du, dv, VINE_Z - VINE_L);
+  line(project(du - 1.5, dv, VINE_Z + 1), project(du + 1.5, dv, VINE_Z + 1), "rgb(110,74,40)", 4);
+  line(pivot, bottom, "rgb(60,150,60)", 3);
+  if (g.vine === w) line(pivot, project(0, 0, g.z + HAND), "rgb(60,150,60)", 3);
+}
+function drawGate(du) {
+  for (const v of [-CORR, CORR]) line(project(du, v, 0), project(du, v, 12), "rgb(160,150,130)", 8);
+  line(project(du, -CORR, 12), project(du, CORR, 12), "#ffcd5a", 6);
+  const mid = project(du, 0, 13);
+  text("GOAL", mid[0], mid[1] - 10, GOLD, "bold 24px system-ui, sans-serif", true);
+}
+function drawRunner(g) {
+  const [x, y] = project(0, 0, g.z);
+  const phase = g.D * 0.6;
+  const skin = "rgb(214,150,100)", cloth = "rgb(150,100,50)";
+  const onVine = !!g.vine;
+  const airborne = g.z > 0.05 || onVine;
+  const sw = airborne ? 0 : Math.sin(phase) * 6;
+  line([x + 2, y - 14], [x + (airborne ? 6 : 2 + sw), y], skin, 4);
+  line([x - 2, y - 14], [x - (airborne ? 6 : 2 + sw) + (airborne ? 0 : 2), y], skin, 4);
+  poly([[x - 5, y - 18], [x + 5, y - 18], [x + 4, y - 11], [x - 4, y - 11]], cloth);
+  line([x, y - 28], [x, y - 18], skin, 5);
+  if (onVine) {
+    line([x, y - 26], [x - 5, y - 40], skin, 4);
+    line([x, y - 26], [x + 5, y - 40], skin, 4);
+  } else {
+    const a = Math.sin(phase) * 5;
+    line([x, y - 26], [x - a, y - 18], skin, 3);
+    line([x, y - 26], [x + a, y - 18], skin, 3);
+  }
+  const head = [x, y - 34];
+  circle(head, 6, skin);
+  circle([head[0] - 2, head[1] - 1], 1, "rgb(60,30,20)");
+  circle([head[0] + 2, head[1] - 1], 1, "rgb(60,30,20)");
+  if (g.invuln > 0 && Math.floor(g.t * 12) % 2 === 0) {
+    ctx.strokeStyle = "rgb(255,80,80)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(head[0], head[1], 11, 0, Math.PI * 2); ctx.stroke();
+  }
+}
+function drawFx(g) {
+  const [x, y] = project(0, 0, 1);
+  for (const f of g.fx) {
+    const k = f.t / f.max;
+    const r = f.big ? 6 + 26 * k : 4 + 14 * k;
+    ctx.strokeStyle = k < 0.6 ? `rgb(255,${Math.round(200 * (1 - k))},60)` : "rgb(120,110,100)";
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(x, y - 20, Math.max(2, r), 0, Math.PI * 2); ctx.stroke();
+  }
+}
+
+function drawHud(g) {
+  text(`SCORE ${String(g.totalScore()).padStart(6, "0")}`, 16, 12, TEXT, "bold 24px system-ui, sans-serif");
+  text(g.stage.name, 16, 44, MUTED);
+  for (let i = 0; i < g.lives; i++) {
+    circle([22 + i * 22, 74], 7, "rgb(214,150,100)", INK);
+  }
+  text("HEALTH", W - 236, 14, MUTED, "16px system-ui, sans-serif");
+  ctx.fillStyle = "rgb(40,40,50)"; roundRect(W - 160, 16, 140, 12, 4); ctx.fill();
+  const frac = clamp(g.health / MAX_HEALTH, 0, 1);
+  ctx.fillStyle = frac > 0.4 ? GREEN : RED; roundRect(W - 160, 16, 140 * frac, 12, 4); ctx.fill();
+  const prog = clamp(g.D / g.stage.len, 0, 1);
+  ctx.fillStyle = "rgb(40,40,50)"; roundRect(W / 2 - 200, 16, 400, 8, 4); ctx.fill();
+  ctx.fillStyle = GOLD; roundRect(W / 2 - 200, 16, 400 * prog, 8, 4); ctx.fill();
+  if (g.vine) text("VINE: press Space to let go", W / 2, H - 44, GOLD, "bold 24px system-ui, sans-serif", true);
+  else if (g.z > 0.05) text("in the air", W / 2, H - 44, MUTED, "bold 24px system-ui, sans-serif", true);
+  if (g.msgT > 0 && g.msg) text(g.msg, W / 2, H * 0.3, TEXT, "bold 24px system-ui, sans-serif", true);
+  text("Left / Right: run sideways   Space: jump, grab, let go   Esc: menu", 16, H - 22, MUTED, "15px system-ui, sans-serif");
+}
+
+function drawCenter(title, sub) {
+  ctx.fillStyle = "rgba(0,0,0,0.6)";
+  ctx.fillRect(0, H / 2 - 75, W, 150);
+  text(title, W / 2, H / 2 - 50, GOLD, "bold 60px system-ui, sans-serif", true);
+  text(sub, W / 2, H / 2 + 20, TEXT, "bold 24px system-ui, sans-serif", true);
+}
+
+const START_BTN = { x: W / 2 - 120, y: H - 150, w: 240, h: 60 };
+function drawMenu() {
+  const grd = ctx.createLinearGradient(0, 0, 0, H);
+  grd.addColorStop(0, "rgb(60,140,90)");
+  grd.addColorStop(1, "rgb(140,200,170)");
+  ctx.fillStyle = grd; ctx.fillRect(0, 0, W, H);
+  text("PITFALL REINVENTED", W / 2, 110, GOLD, "bold 60px system-ui, sans-serif", true);
+  text("A jungle run in isometric view", W / 2, 180, TEXT, "bold 24px system-ui, sans-serif", true);
+  const lines = [
+    "Run to the goal of each of the three stages.",
+    "Left / Right: slide across the path.",
+    "Space: jump. Space again near a vine to grab it, and Space again to let go.",
+    "Lakes and rivers: jump over them, or swing across on a vine.",
+    "Animals and obstacles cost health. Falling in the water costs a life.",
+  ];
+  lines.forEach((ln, i) => text(ln, W / 2, 250 + i * 34, TEXT, "18px system-ui, sans-serif", true));
+  ctx.fillStyle = "rgb(30,40,30)";
+  roundRect(START_BTN.x, START_BTN.y, START_BTN.w, START_BTN.h, 10); ctx.fill();
+  text("START", W / 2, START_BTN.y + 16, TEXT, "bold 26px system-ui, sans-serif", true);
+}
+
+function render(g) {
+  backLink.style.display = g.state === "menu" ? "" : "none";
+  if (g.state === "menu") { drawMenu(); return; }
+  drawWorld(g);
+  drawHud(g);
+  if (g.state === "over") drawCenter("GAME OVER", `score ${g.totalScore()}    tap or Enter for menu`);
+  else if (g.state === "win") drawCenter("JUNGLE CONQUERED", `score ${g.totalScore()}    tap or Enter for menu`);
+  if (touchUI && g.state === "play") drawPads();
+}
+const backLink = document.querySelector("a.back");
+
+// --------------------------------------------------------------------- input --
+const KEY_NAMES = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+                    " ": "jump", Enter: "enter", Escape: "esc" };
+const HELD_KEYS = { ArrowLeft: "left", ArrowRight: "right" };
+const heldKeys = new Set(), pressedKeys = new Set();
+const heldTouch = new Set(), pressedTouch = new Set();
+let touchUI = false;
+
+// Pads in canvas pixels. left/right are held; jump is a tap.
+const PADS = {
+  left:  { x: 70, y: H - 120, r: 40, kind: "held" },
+  right: { x: 190, y: H - 120, r: 40, kind: "held" },
+  jump:  { x: W - 110, y: H - 110, r: 56, kind: "tap" },
+};
+
+function drawPads() {
+  ctx.save();
+  ctx.globalAlpha = 0.45;
+  for (const [name, p] of Object.entries(PADS)) {
+    const on = heldTouch.has(name);
+    circle([p.x, p.y], p.r, on ? GOLD : "rgb(30,40,30)", TEXT);
+    ctx.fillStyle = on ? INK : TEXT;
+    ctx.font = "bold 16px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText({ left: "<", right: ">", jump: "JUMP" }[name], p.x, p.y);
+  }
+  ctx.restore();
+  ctx.textBaseline = "top"; ctx.textAlign = "left";
+}
+
+function toCanvas(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+}
+function padAt(x, y) {
+  for (const [name, p] of Object.entries(PADS)) if (Math.hypot(x - p.x, y - p.y) <= p.r + 6) return name;
+  return null;
+}
+const pointerPads = new Map();
+
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "touch") touchUI = true;
+  const { x, y } = toCanvas(e);
+  if (game.state === "menu") {
+    if (x >= START_BTN.x && x <= START_BTN.x + START_BTN.w && y >= START_BTN.y && y <= START_BTN.y + START_BTN.h) {
+      pressedTouch.add("enter");
+    }
+    return;
+  }
+  if (game.state === "over" || game.state === "win") { pressedTouch.add("enter"); return; }
+  const name = padAt(x, y);
+  if (!name) return;
+  pointerPads.set(e.pointerId, name);
+  if (PADS[name].kind === "held") heldTouch.add(name);
+  else pressedTouch.add("jump");
+  canvas.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+function releasePointer(e) {
+  const name = pointerPads.get(e.pointerId);
+  if (!name) return;
+  pointerPads.delete(e.pointerId);
+  if (PADS[name].kind === "held" && ![...pointerPads.values()].includes(name)) heldTouch.delete(name);
+}
+canvas.addEventListener("pointerup", releasePointer);
+canvas.addEventListener("pointercancel", releasePointer);
+
+window.addEventListener("keydown", e => {
+  const name = KEY_NAMES[e.key];
+  if (!name) return;
+  e.preventDefault();
+  if (HELD_KEYS[e.key]) heldKeys.add(HELD_KEYS[e.key]);
+  if (!e.repeat) pressedKeys.add(name);
+});
+window.addEventListener("keyup", e => { if (HELD_KEYS[e.key]) heldKeys.delete(HELD_KEYS[e.key]); });
+window.addEventListener("blur", () => { heldKeys.clear(); heldTouch.clear(); });
+
+// --------------------------------------------------------------------- loop --
+let last = performance.now(), acc = 0;
+const STEP = 1 / 60;
+function frame(now) {
+  acc += Math.min(0.1, (now - last) / 1000);
+  last = now;
+  while (acc >= STEP) {
+    const held = new Set([...heldKeys, ...heldTouch]);
+    const pressed = new Set([...pressedKeys, ...pressedTouch]);
+    pressedKeys.clear(); pressedTouch.clear();
+    game.update(STEP, held, pressed);
+    acc -= STEP;
+  }
+  render(game);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
