@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Retrogames Recreator</title>
+<title>Retrogames Reinvented</title>
 <style>
   :root {
     --bg: #0c0a12; --card: #1a1626; --line: #2e2844;
@@ -38,7 +38,7 @@
 </head>
 <body>
 <main>
-  <h1>Retrogames Recreator</h1>
+  <h1>Retrogames Reinvented</h1>
   <p class="lead" data-i18n="lead"></p>
 
   <section class="grid">
@@ -122,7 +122,7 @@
   function applyLang(lang) {
     const t = TEXT[lang];
     document.documentElement.lang = lang === "pt" ? "pt-BR" : "en";
-    document.title = lang === "pt" ? "Retrogames Recreator — jogos retrô" : "Retrogames Recreator";
+    document.title = lang === "pt" ? "Retrogames Reinvented — jogos retrô" : "Retrogames Reinvented";
     document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t[el.dataset.i18n]; });
     document.querySelectorAll("[data-lang-btn]").forEach(btn =>
       btn.setAttribute("aria-pressed", String(btn.dataset.langBtn === lang)));

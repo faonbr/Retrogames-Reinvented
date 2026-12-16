@@ -1,4 +1,4 @@
-# Retrogames Recreator
+# Retrogames Reinvented
 
 **English** · [Português](README.pt-BR.md)
 
