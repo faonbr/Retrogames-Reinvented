@@ -24,7 +24,7 @@ Open the link in any modern browser on a computer, phone or tablet. No install i
 - **Computer:** arrow keys or WASD to move, Space or J to swing, Esc to return to the hero menu.
 - **Phone or tablet:** use the on-screen pad (bottom left) and SWING button (bottom right). Landscape works best.
 
-If you are hosting your own copy, GitHub Pages serves the site at `https://<your-username>.github.io/retrogames-recreator/`. See [Publishing on GitHub Pages](#publishing-on-github-pages).
+If you are hosting your own copy, GitHub Pages serves the site at `https://<your-username>.github.io/Retrogames-Reinvented/`. See [Publishing on GitHub Pages](#publishing-on-github-pages).
 
 ## Play the Python version
 
@@ -95,7 +95,7 @@ The web versions are plain HTML, so GitHub can host them for free:
 1. On GitHub, open the repository, then **Settings → Pages**.
 2. Under **Build and deployment**, set **Source** to *Deploy from a branch*.
 3. Choose branch `main` and folder `/ (root)`, then click **Save**.
-4. After about a minute the site is live at `https://<your-username>.github.io/retrogames-recreator/`.
+4. After about a minute the site is live at `https://<your-username>.github.io/Retrogames-Reinvented/`.
 
 GitHub Pages is free for public repositories. Keep the repository public if you want anyone to play it.
 
