@@ -26,8 +26,8 @@ const SUB = 2;
 const K = 3.2, C = 0.6325, CK = C * K;
 const VX = W * 0.25, VY = H * 0.75;    // the runner stays halfway between the corner and the centre
 
-const RUN = 16, SLIDE = 8, CORR = 40, GRAV = 9.8;
-const JUMP_VZ = 7.5, LAUNCH_VZ = 2;
+const RUN = 24, SLIDE = 14, CORR = 60, GRAV = 9.8;
+const JUMP_VZ = 10, LAUNCH_VZ = 2;
 const VINE_L = 4, VINE_Z = 8, HAND = 1.8, GRAB_RANGE = 3, GRAB_OMEGA = 1.5;
 const PLAYER_HALF = 0.8, INVULN = 1, MAX_HEALTH = 100, CHECK_GAP = 300;
 const JAG_SPEED = 14, BIRD_SPEED = 12;
@@ -118,7 +118,7 @@ class Game {
     this.stageIndex = 0;
     this.stage = buildStage(0);
     this.lives = 3; this.bonus = 0; this.score = 0;
-    this.msg = ""; this.msgT = 0; this.timer = 0; this.t = 0;
+    this.msg = ""; this.msgT = 0; this.timer = 0; this.t = 0; this.dirS = 0;
     this.fx = [];
     this.beginStage(0, true);
     this.state = "menu";
@@ -185,8 +185,8 @@ class Game {
   sim(dt, held, pressed) {
     this.levelT += dt;
     if (this.invuln > 0) this.invuln -= dt;
-    if (held.has("left")) this.s -= SLIDE * dt;
-    if (held.has("right")) this.s += SLIDE * dt;
+    this.dirS = (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0);
+    this.s += this.dirS * SLIDE * dt;
     this.s = clamp(this.s, -CORR, CORR);
 
     if (this.vine) {
@@ -361,7 +361,7 @@ function drawWorld(g) {
       const corners = [project(u - D, v - s, 0), project(u + 16 - D, v - s, 0),
                        project(u + 16 - D, v + 16 - s, 0), project(u - D, v + 16 - s, 0)];
       if (!onScreen(corners)) continue;
-      const onPath = Math.abs(v + 8) < 12;
+      const onPath = Math.abs(v + 8) < 24;
       const col = onPath
         ? ((i + j) % 2 === 0 ? [150, 110, 60] : [136, 98, 52])
         : ((i + j) % 2 === 0 ? [62, 122, 52] : [54, 110, 46]);
@@ -475,24 +475,37 @@ function drawGate(du) {
 }
 function drawRunner(g) {
   const [x, y] = project(0, 0, g.z);
-  const phase = g.D * 0.6;
+  const phase = g.D * 0.45;
   const skin = "rgb(214,150,100)", cloth = "rgb(150,100,50)";
   const onVine = !!g.vine;
   const airborne = g.z > 0.05 || onVine;
-  const sw = airborne ? 0 : Math.sin(phase) * 6;
-  line([x + 2, y - 14], [x + (airborne ? 6 : 2 + sw), y], skin, 4);
-  line([x - 2, y - 14], [x - (airborne ? 6 : 2 + sw) + (airborne ? 0 : 2), y], skin, 4);
-  poly([[x - 5, y - 18], [x + 5, y - 18], [x + 4, y - 11], [x - 4, y - 11]], cloth);
-  line([x, y - 28], [x, y - 18], skin, 5);
-  if (onVine) {
-    line([x, y - 26], [x - 5, y - 40], skin, 4);
-    line([x, y - 26], [x + 5, y - 40], skin, 4);
+  const bob = airborne ? 0 : Math.abs(Math.sin(phase)) * 3;
+  const lean = g.dirS * 5;
+  const hx = x + lean, yb = y - bob;
+  // legs: tucked in the air, big stride on the ground
+  if (airborne) {
+    line([x + 2, y - 14], [x + 9, y - 9], skin, 4);
+    line([x - 2, y - 14], [x - 5, y - 6], skin, 4);
   } else {
-    const a = Math.sin(phase) * 5;
-    line([x, y - 26], [x - a, y - 18], skin, 3);
-    line([x, y - 26], [x + a, y - 18], skin, 3);
+    const sw = Math.sin(phase) * 12;
+    line([x + 2, yb - 14], [x + sw, y], skin, 4);
+    line([x - 2, yb - 14], [x - sw, y], skin, 4);
   }
-  const head = [x, y - 34];
+  poly([[x - 5, yb - 18], [x + 5, yb - 18], [x + 4, yb - 11], [x - 4, yb - 11]], cloth);
+  line([hx, yb - 28], [x, yb - 18], skin, 5);
+  // arms: up on a vine, wide and up in the jump, big swing on the ground
+  if (onVine) {
+    line([hx, yb - 26], [x - 8, yb - 42], skin, 4);
+    line([hx, yb - 26], [x + 8, yb - 42], skin, 4);
+  } else if (airborne) {
+    line([hx, yb - 26], [x - 10, yb - 38], skin, 4);
+    line([hx, yb - 26], [x + 10, yb - 38], skin, 4);
+  } else {
+    const a = Math.sin(phase) * 9;
+    line([hx, yb - 26], [x - a, yb - 18], skin, 3);
+    line([hx, yb - 26], [x + a, yb - 18], skin, 3);
+  }
+  const head = [hx, yb - 34];
   circle(head, 6, skin);
   circle([head[0] - 2, head[1] - 1], 1, "rgb(60,30,20)");
   circle([head[0] + 2, head[1] - 1], 1, "rgb(60,30,20)");

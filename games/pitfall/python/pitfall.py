@@ -20,11 +20,11 @@ C = 0.6325
 CK = C * K
 VX, VY = W * 0.25, H * 0.75   # the runner stays halfway between the bottom-left corner and the centre
 
-RUN = 16.0                    # m/s along the path
-SLIDE = 8.0                   # m/s sideways
-CORR = 40.0                   # half-width of the jungle path (m)
+RUN = 24.0                    # m/s along the path (faster run)
+SLIDE = 14.0                  # m/s sideways
+CORR = 60.0                   # half-width of the jungle (m)
 GRAV = 9.8
-JUMP_VZ = 7.5                 # about 2.9 m high, 1.5 s in the air
+JUMP_VZ = 10.0                # about 5 m high, 2 s in the air
 LAUNCH_VZ = 2.0               # small hop when letting go of a vine
 GRAB_OMEGA = 1.5              # swing speed when the vine is grabbed (rad/s)
 VINE_L = 4.0                  # vine length (m)
@@ -149,6 +149,7 @@ class Game:
         self.msg_t = 0.0
         self.timer = 0.0
         self.t = 0.0
+        self.dir_s = 0
         self.fx = []
         self.begin_stage(0, fresh=True)
         self.state = "menu"
@@ -248,10 +249,8 @@ class Game:
         self.level_t += dt
         if self.invuln > 0:
             self.invuln -= dt
-        if "left" in held:
-            self.s -= SLIDE * dt
-        if "right" in held:
-            self.s += SLIDE * dt
+        self.dir_s = ("right" in held) - ("left" in held)
+        self.s += self.dir_s * SLIDE * dt
         self.s = clamp(self.s, -CORR, CORR)
 
         if self.vine is not None:
@@ -417,7 +416,7 @@ class Game:
                            project(u + 16 - D, v + 16 - s, 0), project(u - D, v + 16 - s, 0)]
                 if not on_screen(corners):
                     continue
-                on_path = abs(v + 8) < 12
+                on_path = abs(v + 8) < 24
                 if on_path:
                     col = (150, 110, 60) if (i + j) % 2 == 0 else (136, 98, 52)
                 else:
@@ -567,35 +566,40 @@ class Game:
 
     def draw_runner(self):
         x, y = project(0, 0, self.z)
-        phase = self.D * 0.6
+        phase = self.D * 0.45
         skin = (214, 150, 100)
         cloth = (150, 100, 50)
         on_vine = self.vine is not None
-        # legs and body
-        if self.z > 0.05 or on_vine:
-            leg_a = (x + 2, y - 14), (x + 6, y)
-            leg_b = (x - 2, y - 14), (x - 6, y)
+        airborne = self.z > 0.05 or on_vine
+        bob = 0.0 if airborne else abs(math.sin(phase)) * 3.0
+        lean = self.dir_s * 5.0
+        hx = x + lean
+        yb = y - bob
+        # legs: tucked in the air, big stride on the ground
+        if airborne:
+            pygame.draw.line(self.surf, skin, (x + 2, y - 14), (x + 9, y - 9), 4)
+            pygame.draw.line(self.surf, skin, (x - 2, y - 14), (x - 5, y - 6), 4)
         else:
-            sw = math.sin(phase) * 6
-            leg_a = (x + 2, y - 14), (x + sw, y)
-            leg_b = (x - 2, y - 14), (x - sw, y)
-        pygame.draw.line(self.surf, skin, *leg_a, 4)
-        pygame.draw.line(self.surf, skin, *leg_b, 4)
-        pygame.draw.polygon(self.surf, cloth, [(x - 5, y - 18), (x + 5, y - 18), (x + 4, y - 11), (x - 4, y - 11)])
-        pygame.draw.line(self.surf, skin, (x, y - 28), (x, y - 18), 5)
-        # arms: up when holding a vine, otherwise swinging
+            sw = math.sin(phase) * 12
+            pygame.draw.line(self.surf, skin, (x + 2, yb - 14), (x + sw, y), 4)
+            pygame.draw.line(self.surf, skin, (x - 2, yb - 14), (x - sw, y), 4)
+        pygame.draw.polygon(self.surf, cloth, [(x - 5, yb - 18), (x + 5, yb - 18), (x + 4, yb - 11), (x - 4, yb - 11)])
+        pygame.draw.line(self.surf, skin, (hx, yb - 28), (x, yb - 18), 5)
+        # arms: up on a vine, wide and up in the jump, big swing on the ground
         if on_vine:
-            pygame.draw.line(self.surf, skin, (x, y - 26), (x - 5, y - 40), 4)
-            pygame.draw.line(self.surf, skin, (x, y - 26), (x + 5, y - 40), 4)
+            pygame.draw.line(self.surf, skin, (hx, yb - 26), (x - 8, yb - 42), 4)
+            pygame.draw.line(self.surf, skin, (hx, yb - 26), (x + 8, yb - 42), 4)
+        elif airborne:
+            pygame.draw.line(self.surf, skin, (hx, yb - 26), (x - 10, yb - 38), 4)
+            pygame.draw.line(self.surf, skin, (hx, yb - 26), (x + 10, yb - 38), 4)
         else:
-            sw = math.sin(phase) * 5
-            pygame.draw.line(self.surf, skin, (x, y - 26), (x - sw, y - 18), 3)
-            pygame.draw.line(self.surf, skin, (x, y - 26), (x + sw, y - 18), 3)
-        head = (int(x), int(y - 34))
+            sw = math.sin(phase) * 9
+            pygame.draw.line(self.surf, skin, (hx, yb - 26), (x - sw, yb - 18), 3)
+            pygame.draw.line(self.surf, skin, (hx, yb - 26), (x + sw, yb - 18), 3)
+        head = (int(hx), int(yb - 34))
         pygame.draw.circle(self.surf, skin, head, 6)
         pygame.draw.circle(self.surf, (60, 30, 20), (head[0] - 2, head[1] - 1), 1)
         pygame.draw.circle(self.surf, (60, 30, 20), (head[0] + 2, head[1] - 1), 1)
-        # hair
         pygame.draw.arc(self.surf, (40, 25, 15), pygame.Rect(head[0] - 6, head[1] - 7, 12, 10), 0.2, 2.9, 3)
         if self.invuln > 0 and int(self.t * 12) % 2 == 0:
             pygame.draw.circle(self.surf, (255, 80, 80), head, 11, 2)
