@@ -1,4 +1,4 @@
-# PITFALL REINVENTED — Python / Windows version
+# JUNGLE RUNNER — Python / Windows version
 
 **English** · [Português](README.pt-BR.md)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pitfall Reinvented: a jungle run in isometric view.
+"""Jungle Runner: a jungle run in isometric view.
 
 Run to the goal of each stage. Left/Right slide across the path. Space jumps.
 Press Space again while in reach of a vine to grab it, and Space again to let go.
@@ -24,7 +24,8 @@ RUN = 24.0                    # m/s along the path (faster run)
 SLIDE = 14.0                  # m/s sideways
 CORR = 60.0                   # half-width of the jungle (m)
 GRAV = 9.8
-JUMP_VZ = 10.0                # about 5 m high, 2 s in the air
+CHAR_H = 12.5                 # the runner's height in metres (his sprite is 40 px tall)
+JUMP_VZ = 22.1                # peak 2 x CHAR_H (about 25 m), 4.5 s in the air
 LAUNCH_VZ = 2.0               # small hop when letting go of a vine
 GRAB_OMEGA = 1.5              # swing speed when the vine is grabbed (rad/s)
 VINE_L = 4.0                  # vine length (m)
@@ -566,6 +567,9 @@ class Game:
 
     def draw_runner(self):
         x, y = project(0, 0, self.z)
+        sc = 1.0 + min(0.5, self.z * 0.02)   # bigger as the jump brings him closer to the viewer
+        def P(dx, dy):
+            return (x + dx * sc, y + dy * sc)
         phase = self.D * 0.45
         skin = (214, 150, 100)
         cloth = (150, 100, 50)
@@ -573,36 +577,36 @@ class Game:
         airborne = self.z > 0.05 or on_vine
         bob = 0.0 if airborne else abs(math.sin(phase)) * 3.0
         lean = self.dir_s * 5.0
-        hx = x + lean
-        yb = y - bob
         # legs: tucked in the air, big stride on the ground
         if airborne:
-            pygame.draw.line(self.surf, skin, (x + 2, y - 14), (x + 9, y - 9), 4)
-            pygame.draw.line(self.surf, skin, (x - 2, y - 14), (x - 5, y - 6), 4)
+            pygame.draw.line(self.surf, skin, P(2, -14), P(9, -9), max(1, round(4 * sc)))
+            pygame.draw.line(self.surf, skin, P(-2, -14), P(-5, -6), max(1, round(4 * sc)))
         else:
             sw = math.sin(phase) * 12
-            pygame.draw.line(self.surf, skin, (x + 2, yb - 14), (x + sw, y), 4)
-            pygame.draw.line(self.surf, skin, (x - 2, yb - 14), (x - sw, y), 4)
-        pygame.draw.polygon(self.surf, cloth, [(x - 5, yb - 18), (x + 5, yb - 18), (x + 4, yb - 11), (x - 4, yb - 11)])
-        pygame.draw.line(self.surf, skin, (hx, yb - 28), (x, yb - 18), 5)
+            pygame.draw.line(self.surf, skin, P(2, -14 - bob), P(sw, 0), max(1, round(4 * sc)))
+            pygame.draw.line(self.surf, skin, P(-2, -14 - bob), P(-sw, 0), max(1, round(4 * sc)))
+        pygame.draw.polygon(self.surf, cloth, [P(-5, -18 - bob), P(5, -18 - bob), P(4, -11 - bob), P(-4, -11 - bob)])
+        pygame.draw.line(self.surf, skin, P(lean, -28 - bob), P(0, -18 - bob), max(1, round(5 * sc)))
         # arms: up on a vine, wide and up in the jump, big swing on the ground
+        sh = (lean, -26 - bob)
         if on_vine:
-            pygame.draw.line(self.surf, skin, (hx, yb - 26), (x - 8, yb - 42), 4)
-            pygame.draw.line(self.surf, skin, (hx, yb - 26), (x + 8, yb - 42), 4)
+            pygame.draw.line(self.surf, skin, P(*sh), P(-8, -42 - bob), max(1, round(4 * sc)))
+            pygame.draw.line(self.surf, skin, P(*sh), P(8, -42 - bob), max(1, round(4 * sc)))
         elif airborne:
-            pygame.draw.line(self.surf, skin, (hx, yb - 26), (x - 10, yb - 38), 4)
-            pygame.draw.line(self.surf, skin, (hx, yb - 26), (x + 10, yb - 38), 4)
+            pygame.draw.line(self.surf, skin, P(*sh), P(-10, -38 - bob), max(1, round(4 * sc)))
+            pygame.draw.line(self.surf, skin, P(*sh), P(10, -38 - bob), max(1, round(4 * sc)))
         else:
             sw = math.sin(phase) * 9
-            pygame.draw.line(self.surf, skin, (hx, yb - 26), (x - sw, yb - 18), 3)
-            pygame.draw.line(self.surf, skin, (hx, yb - 26), (x + sw, yb - 18), 3)
-        head = (int(hx), int(yb - 34))
-        pygame.draw.circle(self.surf, skin, head, 6)
-        pygame.draw.circle(self.surf, (60, 30, 20), (head[0] - 2, head[1] - 1), 1)
-        pygame.draw.circle(self.surf, (60, 30, 20), (head[0] + 2, head[1] - 1), 1)
-        pygame.draw.arc(self.surf, (40, 25, 15), pygame.Rect(head[0] - 6, head[1] - 7, 12, 10), 0.2, 2.9, 3)
+            pygame.draw.line(self.surf, skin, P(*sh), P(-sw, -18 - bob), max(1, round(3 * sc)))
+            pygame.draw.line(self.surf, skin, P(*sh), P(sw, -18 - bob), max(1, round(3 * sc)))
+        hx, hy = P(lean, -34 - bob)
+        r = 6 * sc
+        pygame.draw.circle(self.surf, skin, (int(hx), int(hy)), max(2, round(r)))
+        pygame.draw.circle(self.surf, (60, 30, 20), (int(hx - 2 * sc), int(hy - 1 * sc)), max(1, round(sc)))
+        pygame.draw.circle(self.surf, (60, 30, 20), (int(hx + 2 * sc), int(hy - 1 * sc)), max(1, round(sc)))
+        pygame.draw.arc(self.surf, (40, 25, 15), pygame.Rect(int(hx - 6 * sc), int(hy - 7 * sc), int(12 * sc), int(10 * sc)), 0.2, 2.9, max(1, round(3 * sc)))
         if self.invuln > 0 and int(self.t * 12) % 2 == 0:
-            pygame.draw.circle(self.surf, (255, 80, 80), head, 11, 2)
+            pygame.draw.circle(self.surf, (255, 80, 80), (int(hx), int(hy)), max(2, round(11 * sc)), 2)
 
     def draw_fx(self):
         x, y = project(0, 0, 1.0)
@@ -641,7 +645,7 @@ class Game:
             t = y / H
             c = (int(60 + 80 * t), int(120 + 80 * t), int(90 + 60 * t))
             pygame.draw.line(surf, c, (0, y), (W, y))
-        self.text("PITFALL REINVENTED", W // 2, 130, GOLD, self.font_huge, center=True)
+        self.text("JUNGLE RUNNER", W // 2, 130, GOLD, self.font_huge, center=True)
         self.text("A jungle run in isometric view", W // 2, 200, TEXT, self.font_big, center=True)
         lines = [
             "Run to the goal of each of the three stages.",
@@ -666,7 +670,7 @@ HELD = {pygame.K_LEFT: "left", pygame.K_RIGHT: "right"}
 def main():
     pygame.init()
     surf = pygame.display.set_mode((W, H))
-    pygame.display.set_caption("Pitfall Reinvented")
+    pygame.display.set_caption("Jungle Runner")
     clock = pygame.time.Clock()
     game = Game(surf)
     running = True

@@ -1,8 +1,8 @@
-# PITFALL REINVENTED — design and code notes
+# JUNGLE RUNNER — design and code notes
 
 **English** · [Português](PITFALL.pt-BR.md)
 
-PITFALL REINVENTED is an original jungle run in isometric view. The jungle man runs from bottom-left to top-right along a path, and hazards come at him from the far end. You dodge, jump, and swing on vines to reach the goal of each stage.
+JUNGLE RUNNER is an original jungle run in isometric view. The jungle man runs from bottom-left to top-right along a path, and hazards come at him from the far end. You dodge, jump, and swing on vines to reach the goal of each stage.
 
 ## Stages
 
@@ -19,7 +19,7 @@ Reaching the end of a stage awards a stage-clear bonus of 200 points plus your r
 ## Controls
 
 - **Left / Right:** slide across the path (14 m/s). The jungle is about 120 m wide, and the path runs through the middle, 48 m wide.
-- **Space (on the ground):** jump, about 5 m high and 2 s in the air. The runner stretches out and raises his arms.
+- **Space (on the ground):** jump to twice the runner's height (about 25 m), 4.5 s in the air. The runner stretches out, raises his arms, and grows larger as he rises, as if he were closer to you.
 - **Space (in the air, in reach of a vine):** grab the vine. The vine must be within reach horizontally and your hands must be near its height.
 - **Space (on a vine):** let go. You keep your swing speed and drop from the vine.
 - **Browser:** the on-screen pads in the bottom corners (left and right on the left, JUMP on the right) appear on touch screens.

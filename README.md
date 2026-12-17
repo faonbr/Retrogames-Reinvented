@@ -13,7 +13,7 @@ The goal of the project is to take the feel and gameplay of old console and arca
 | **EMBERHOLD** — isometric dungeon crawler | [Play now](games/emberhold/) | [Python version](games/emberhold/python/README.md) | [Design notes](docs/EMBERHOLD.md) |
 | **SLIPSTREAM** — isometric racing game | [Play now](games/slipstream/) | [Python version](games/slipstream/python/README.md) | [Design notes](docs/SLIPSTREAM.md) |
 | **SKY PATH** — River Raid style flight shooter | [Play now](games/skypath/) | [Python version](games/skypath/python/README.md) | [Design notes](docs/SKYPATH.md) |
-| **PITFALL REINVENTED** — jungle run with vines | [Play now](games/pitfall/) | [Python version](games/pitfall/python/README.md) | [Design notes](docs/PITFALL.md) |
+| **JUNGLE RUNNER** — jungle run with vines | [Play now](games/pitfall/) | [Python version](games/pitfall/python/README.md) | [Design notes](docs/PITFALL.md) |
 
 More games will be added over time. See [Adding a game](docs/ADDING_GAMES.md) for the layout.
 
@@ -74,8 +74,8 @@ games/
       requirements.txt
       README.md
   pitfall/
-    index.html              PITFALL REINVENTED for the web
-    python/                 PITFALL REINVENTED for Python / Windows
+    index.html              JUNGLE RUNNER for the web
+    python/                 JUNGLE RUNNER for Python / Windows
       pitfall.py            The game
       run-pitfall.ps1       Setup and launcher
       requirements.txt

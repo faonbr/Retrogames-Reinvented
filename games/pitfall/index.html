@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Pitfall Reinvented</title>
+<title>Jungle Runner</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0b1a10; overflow: hidden;
                font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -27,7 +27,8 @@ const K = 3.2, C = 0.6325, CK = C * K;
 const VX = W * 0.25, VY = H * 0.75;    // the runner stays halfway between the corner and the centre
 
 const RUN = 24, SLIDE = 14, CORR = 60, GRAV = 9.8;
-const JUMP_VZ = 10, LAUNCH_VZ = 2;
+const CHAR_H = 12.5;                   // the runner's height in metres (his sprite is 40 px tall)
+const JUMP_VZ = 22.1, LAUNCH_VZ = 2;   // peak 2 x CHAR_H (about 25 m), 4.5 s in the air
 const VINE_L = 4, VINE_Z = 8, HAND = 1.8, GRAB_RANGE = 3, GRAB_OMEGA = 1.5;
 const PLAYER_HALF = 0.8, INVULN = 1, MAX_HEALTH = 100, CHECK_GAP = 300;
 const JAG_SPEED = 14, BIRD_SPEED = 12;
@@ -475,43 +476,45 @@ function drawGate(du) {
 }
 function drawRunner(g) {
   const [x, y] = project(0, 0, g.z);
+  const sc = 1 + Math.min(0.5, g.z * 0.02);   // bigger as the jump brings him closer to the viewer
+  const P = (dx, dy) => [x + dx * sc, y + dy * sc];
   const phase = g.D * 0.45;
   const skin = "rgb(214,150,100)", cloth = "rgb(150,100,50)";
   const onVine = !!g.vine;
   const airborne = g.z > 0.05 || onVine;
   const bob = airborne ? 0 : Math.abs(Math.sin(phase)) * 3;
   const lean = g.dirS * 5;
-  const hx = x + lean, yb = y - bob;
   // legs: tucked in the air, big stride on the ground
   if (airborne) {
-    line([x + 2, y - 14], [x + 9, y - 9], skin, 4);
-    line([x - 2, y - 14], [x - 5, y - 6], skin, 4);
+    line(P(2, -14), P(9, -9), skin, 4 * sc);
+    line(P(-2, -14), P(-5, -6), skin, 4 * sc);
   } else {
     const sw = Math.sin(phase) * 12;
-    line([x + 2, yb - 14], [x + sw, y], skin, 4);
-    line([x - 2, yb - 14], [x - sw, y], skin, 4);
+    line(P(2, -14 - bob), P(sw, 0), skin, 4 * sc);
+    line(P(-2, -14 - bob), P(-sw, 0), skin, 4 * sc);
   }
-  poly([[x - 5, yb - 18], [x + 5, yb - 18], [x + 4, yb - 11], [x - 4, yb - 11]], cloth);
-  line([hx, yb - 28], [x, yb - 18], skin, 5);
+  poly([P(-5, -18 - bob), P(5, -18 - bob), P(4, -11 - bob), P(-4, -11 - bob)], cloth);
+  line(P(lean, -28 - bob), P(0, -18 - bob), skin, 5 * sc);
   // arms: up on a vine, wide and up in the jump, big swing on the ground
+  const sh = [lean, -26 - bob];
   if (onVine) {
-    line([hx, yb - 26], [x - 8, yb - 42], skin, 4);
-    line([hx, yb - 26], [x + 8, yb - 42], skin, 4);
+    line(P(...sh), P(-8, -42 - bob), skin, 4 * sc);
+    line(P(...sh), P(8, -42 - bob), skin, 4 * sc);
   } else if (airborne) {
-    line([hx, yb - 26], [x - 10, yb - 38], skin, 4);
-    line([hx, yb - 26], [x + 10, yb - 38], skin, 4);
+    line(P(...sh), P(-10, -38 - bob), skin, 4 * sc);
+    line(P(...sh), P(10, -38 - bob), skin, 4 * sc);
   } else {
     const a = Math.sin(phase) * 9;
-    line([hx, yb - 26], [x - a, yb - 18], skin, 3);
-    line([hx, yb - 26], [x + a, yb - 18], skin, 3);
+    line(P(...sh), P(-a, -18 - bob), skin, 3 * sc);
+    line(P(...sh), P(a, -18 - bob), skin, 3 * sc);
   }
-  const head = [hx, yb - 34];
-  circle(head, 6, skin);
-  circle([head[0] - 2, head[1] - 1], 1, "rgb(60,30,20)");
-  circle([head[0] + 2, head[1] - 1], 1, "rgb(60,30,20)");
+  const head = P(lean, -34 - bob);
+  circle(head, 6 * sc, skin);
+  circle([head[0] - 2 * sc, head[1] - 1 * sc], Math.max(1, sc), "rgb(60,30,20)");
+  circle([head[0] + 2 * sc, head[1] - 1 * sc], Math.max(1, sc), "rgb(60,30,20)");
   if (g.invuln > 0 && Math.floor(g.t * 12) % 2 === 0) {
     ctx.strokeStyle = "rgb(255,80,80)"; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(head[0], head[1], 11, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(head[0], head[1], 11 * sc, 0, Math.PI * 2); ctx.stroke();
   }
 }
 function drawFx(g) {
@@ -557,7 +560,7 @@ function drawMenu() {
   grd.addColorStop(0, "rgb(60,140,90)");
   grd.addColorStop(1, "rgb(140,200,170)");
   ctx.fillStyle = grd; ctx.fillRect(0, 0, W, H);
-  text("PITFALL REINVENTED", W / 2, 110, GOLD, "bold 60px system-ui, sans-serif", true);
+  text("JUNGLE RUNNER", W / 2, 110, GOLD, "bold 60px system-ui, sans-serif", true);
   text("A jungle run in isometric view", W / 2, 180, TEXT, "bold 24px system-ui, sans-serif", true);
   const lines = [
     "Run to the goal of each of the three stages.",

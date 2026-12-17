@@ -1,6 +1,6 @@
 # run-pitfall.ps1
 # Creates a Python 3.12 virtual environment (downloading Python 3.12 if needed
-# via uv), installs dependencies, and lets you choose which PITFALL REINVENTED version to run.
+# via uv), installs dependencies, and lets you choose which JUNGLE RUNNER version to run.
 # Usage (from the folder containing this script):
 #   powershell -ExecutionPolicy Bypass -File .\run-pitfall.ps1
 
@@ -82,5 +82,5 @@ Write-Host "Installing requirements..." -ForegroundColor Cyan
 if ($LASTEXITCODE -ne 0) { Write-Error "Dependency installation failed."; exit 1 }
 
 # ---- Launch --------------------------------------------------------------------
-Write-Host "Starting PITFALL REINVENTED..." -ForegroundColor Green
+Write-Host "Starting JUNGLE RUNNER..." -ForegroundColor Green
 & $venvPython $gameFile

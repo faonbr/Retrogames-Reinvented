@@ -1,8 +1,8 @@
-# PITFALL REINVENTED — notas de design e de código
+# JUNGLE RUNNER — notas de design e de código
 
 [English](PITFALL.md) · **Português**
 
-PITFALL REINVENTED é uma corrida original pela selva em vista isométrica. O homem da selva corre da esquerda inferior para a direita superior ao longo de um caminho, e os perigos vêm na direção oposta. Você desvia, pula e balança em cipós para chegar ao objetivo de cada fase.
+JUNGLE RUNNER é uma corrida original pela selva em vista isométrica. O homem da selva corre da esquerda inferior para a direita superior ao longo de um caminho, e os perigos vêm na direção oposta. Você desvia, pula e balança em cipós para chegar ao objetivo de cada fase.
 
 ## Fases
 
@@ -19,7 +19,7 @@ Chegar ao fim de uma fase concede um bônus de 200 pontos mais a vida restante. 
 ## Controles
 
 - **Esquerda / Direita:** deslocar-se pelo caminho (14 m/s). A selva tem cerca de 120 m de largura, e o caminho passa pelo meio, com 48 m de largura.
-- **Espaço (no chão):** pular, cerca de 5 m de altura e 2 s no ar. O corredor estica o corpo e levanta os braços.
+- **Espaço (no chão):** pular até o dobro da altura do corredor (cerca de 25 m), 4,5 s no ar. O corredor estica o corpo, levanta os braços e cresce enquanto sobe, como se estivesse mais perto de você.
 - **Espaço (no ar, ao alcance de um cipó):** agarrar o cipó. O cipó precisa estar ao alcance horizontal e suas mãos perto da altura dele.
 - **Espaço (no cipó):** soltar. Você mantém a velocidade do balanço e cai do cipó.
 - **Navegador:** os botões na tela nos cantos inferiores (esquerda e direita à esquerda, PULAR à direita) aparecem em telas de toque.

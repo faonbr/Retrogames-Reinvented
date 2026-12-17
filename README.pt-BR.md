@@ -13,7 +13,7 @@ O objetivo do projeto é levar a sensação e a jogabilidade de jogos antigos de
 | **EMBERHOLD** — dungeon crawler isométrico | [Jogar agora](games/emberhold/) | [Versão Python](games/emberhold/python/README.pt-BR.md) | [Notas de design](docs/EMBERHOLD.pt-BR.md) |
 | **SLIPSTREAM** — jogo de corrida isométrico | [Jogar agora](games/slipstream/) | [Versão Python](games/slipstream/python/README.pt-BR.md) | [Notas de design](docs/SLIPSTREAM.pt-BR.md) |
 | **SKY PATH** — jogo de tiro de voo estilo River Raid | [Jogar agora](games/skypath/) | [Versão Python](games/skypath/python/README.pt-BR.md) | [Notas de design](docs/SKYPATH.pt-BR.md) |
-| **PITFALL REINVENTED** — corrida pela selva com cipós | [Jogar agora](games/pitfall/) | [Versão Python](games/pitfall/python/README.pt-BR.md) | [Notas de design](docs/PITFALL.pt-BR.md) |
+| **JUNGLE RUNNER** — corrida pela selva com cipós | [Jogar agora](games/pitfall/) | [Versão Python](games/pitfall/python/README.pt-BR.md) | [Notas de design](docs/PITFALL.pt-BR.md) |
 
 Mais jogos serão adicionados com o tempo. Veja [Como adicionar um jogo](docs/ADDING_GAMES.pt-BR.md) para saber como o projeto é organizado.
 
@@ -74,8 +74,8 @@ games/
       requirements.txt
       README.md / README.pt-BR.md
   pitfall/
-    index.html              PITFALL REINVENTED para a web
-    python/                 PITFALL REINVENTED para Python / Windows
+    index.html              JUNGLE RUNNER para a web
+    python/                 JUNGLE RUNNER para Python / Windows
       pitfall.py            O jogo
       run-pitfall.ps1       Instalação e inicializador
       requirements.txt
