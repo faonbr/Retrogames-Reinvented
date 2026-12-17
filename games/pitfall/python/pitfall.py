@@ -20,9 +20,9 @@ C = 0.6325
 CK = C * K
 VX, VY = W * 0.25, H * 0.75   # the runner stays halfway between the bottom-left corner and the centre
 
-RUN = 24.0                    # m/s along the path (faster run)
-SLIDE = 14.0                  # m/s sideways
-CORR = 60.0                   # half-width of the jungle (m)
+RUN = 36.0                    # m/s along the path
+SLIDE = 20.0                  # m/s sideways
+CORR = 90.0                   # half-width of the jungle (m)
 GRAV = 9.8
 CHAR_H = 12.5                 # the runner's height in metres (his sprite is 40 px tall)
 JUMP_VZ = 22.1                # peak 2 x CHAR_H (about 25 m), 4.5 s in the air
@@ -417,7 +417,7 @@ class Game:
                            project(u + 16 - D, v + 16 - s, 0), project(u - D, v + 16 - s, 0)]
                 if not on_screen(corners):
                     continue
-                on_path = abs(v + 8) < 24
+                on_path = abs(v + 8) < 40
                 if on_path:
                     col = (150, 110, 60) if (i + j) % 2 == 0 else (136, 98, 52)
                 else:
@@ -567,10 +567,10 @@ class Game:
 
     def draw_runner(self):
         x, y = project(0, 0, self.z)
-        sc = 1.0 + min(0.5, self.z * 0.02)   # bigger as the jump brings him closer to the viewer
+        sc = 1.0 + min(1.0, self.z * 0.04)   # bigger as the jump brings him closer to the viewer
         def P(dx, dy):
             return (x + dx * sc, y + dy * sc)
-        phase = self.D * 0.45
+        phase = self.D * 0.9
         skin = (214, 150, 100)
         cloth = (150, 100, 50)
         on_vine = self.vine is not None

@@ -26,7 +26,7 @@ const SUB = 2;
 const K = 3.2, C = 0.6325, CK = C * K;
 const VX = W * 0.25, VY = H * 0.75;    // the runner stays halfway between the corner and the centre
 
-const RUN = 24, SLIDE = 14, CORR = 60, GRAV = 9.8;
+const RUN = 36, SLIDE = 20, CORR = 90, GRAV = 9.8;
 const CHAR_H = 12.5;                   // the runner's height in metres (his sprite is 40 px tall)
 const JUMP_VZ = 22.1, LAUNCH_VZ = 2;   // peak 2 x CHAR_H (about 25 m), 4.5 s in the air
 const VINE_L = 4, VINE_Z = 8, HAND = 1.8, GRAB_RANGE = 3, GRAB_OMEGA = 1.5;
@@ -362,7 +362,7 @@ function drawWorld(g) {
       const corners = [project(u - D, v - s, 0), project(u + 16 - D, v - s, 0),
                        project(u + 16 - D, v + 16 - s, 0), project(u - D, v + 16 - s, 0)];
       if (!onScreen(corners)) continue;
-      const onPath = Math.abs(v + 8) < 24;
+      const onPath = Math.abs(v + 8) < 40;
       const col = onPath
         ? ((i + j) % 2 === 0 ? [150, 110, 60] : [136, 98, 52])
         : ((i + j) % 2 === 0 ? [62, 122, 52] : [54, 110, 46]);
@@ -476,9 +476,9 @@ function drawGate(du) {
 }
 function drawRunner(g) {
   const [x, y] = project(0, 0, g.z);
-  const sc = 1 + Math.min(0.5, g.z * 0.02);   // bigger as the jump brings him closer to the viewer
+  const sc = 1 + Math.min(1, g.z * 0.04);   // bigger as the jump brings him closer to the viewer
   const P = (dx, dy) => [x + dx * sc, y + dy * sc];
-  const phase = g.D * 0.45;
+  const phase = g.D * 0.9;
   const skin = "rgb(214,150,100)", cloth = "rgb(150,100,50)";
   const onVine = !!g.vine;
   const airborne = g.z > 0.05 || onVine;
