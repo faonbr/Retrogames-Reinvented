@@ -20,12 +20,12 @@ C = 0.6325
 CK = C * K
 VX, VY = W * 0.25, H * 0.75   # the runner stays halfway between the bottom-left corner and the centre
 
-RUN = 72.0                    # m/s along the path
-SLIDE = 40.0                  # m/s sideways
+RUN = 108.0                   # m/s along the path
+SLIDE = 60.0                  # m/s sideways
 CORR = 90.0                   # half-width of the jungle (m)
 GRAV = 9.8
 CHAR_H = 12.5                 # the runner's height in metres (his sprite is 40 px tall)
-JUMP_VZ = 19.8                # peak about 20 m (1.6 x CHAR_H), 4 s in the air
+JUMP_VZ = 15.65               # peak 1 x CHAR_H (12.5 m), about 3.2 s in the air
 LAUNCH_VZ = 2.0               # small hop when letting go of a vine
 GRAB_OMEGA = 1.5              # swing speed when the vine is grabbed (rad/s)
 VINE_L = 4.0                  # vine length (m)
@@ -280,7 +280,9 @@ class Game:
                 self.vz = 0.0
                 self.vu = RUN
         elif "jump" in pressed:
+            # lift off within this step, so the water check sees the runner in the air
             self.vz = JUMP_VZ
+            self.z += self.vz * dt
 
         self.check_hazards()
         if self.state != "play":
@@ -570,7 +572,7 @@ class Game:
         sc = 1.0 + min(1.0, self.z * 0.04)   # bigger as the jump brings him closer to the viewer
         def P(dx, dy):
             return (x + dx * sc, y + dy * sc)
-        phase = self.D * 1.8
+        phase = self.D * 2.7
         skin = (214, 150, 100)
         cloth = (150, 100, 50)
         on_vine = self.vine is not None

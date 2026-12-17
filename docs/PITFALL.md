@@ -18,8 +18,8 @@ Reaching the end of a stage awards a stage-clear bonus of 200 points plus your r
 
 ## Controls
 
-- **Left / Right:** slide across the path (40 m/s). The jungle is about 180 m wide, and the path runs through the middle, 80 m wide.
-- **Space (on the ground):** jump about 1.6 times the runner's height (about 20 m), 4 s in the air. The runner stretches out, raises his arms, and grows larger as he rises, as if he were closer to you.
+- **Left / Right:** slide across the path (60 m/s). The jungle is about 180 m wide, and the path runs through the middle, 80 m wide.
+- **Space (on the ground):** jump one runner height (about 12.5 m), 3.2 s in the air. The runner stretches out, raises his arms, and grows larger as he rises, as if he were closer to you.
 - **Space (in the air, in reach of a vine):** grab the vine. The vine must be within reach horizontally and your hands must be near its height.
 - **Space (on a vine):** let go. You keep your swing speed and drop from the vine.
 - **Browser:** the on-screen pads in the bottom corners (left and right on the left, JUMP on the right) appear on touch screens.

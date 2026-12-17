@@ -18,8 +18,8 @@ Chegar ao fim de uma fase concede um bônus de 200 pontos mais a vida restante. 
 
 ## Controles
 
-- **Esquerda / Direita:** deslocar-se pelo caminho (40 m/s). A selva tem cerca de 180 m de largura, e o caminho passa pelo meio, com 80 m de largura.
-- **Espaço (no chão):** pular cerca de 1,6 vez a altura do corredor (cerca de 20 m), 4 s no ar. O corredor estica o corpo, levanta os braços e cresce enquanto sobe, como se estivesse mais perto de você.
+- **Esquerda / Direita:** deslocar-se pelo caminho (60 m/s). A selva tem cerca de 180 m de largura, e o caminho passa pelo meio, com 80 m de largura.
+- **Espaço (no chão):** pular uma altura do corredor (cerca de 12,5 m), 3,2 s no ar. O corredor estica o corpo, levanta os braços e cresce enquanto sobe, como se estivesse mais perto de você.
 - **Espaço (no ar, ao alcance de um cipó):** agarrar o cipó. O cipó precisa estar ao alcance horizontal e suas mãos perto da altura dele.
 - **Espaço (no cipó):** soltar. Você mantém a velocidade do balanço e cai do cipó.
 - **Navegador:** os botões na tela nos cantos inferiores (esquerda e direita à esquerda, PULAR à direita) aparecem em telas de toque.

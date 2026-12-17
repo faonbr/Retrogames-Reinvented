@@ -26,9 +26,9 @@ const SUB = 2;
 const K = 3.2, C = 0.6325, CK = C * K;
 const VX = W * 0.25, VY = H * 0.75;    // the runner stays halfway between the corner and the centre
 
-const RUN = 72, SLIDE = 40, CORR = 90, GRAV = 9.8;
+const RUN = 108, SLIDE = 60, CORR = 90, GRAV = 9.8;
 const CHAR_H = 12.5;                   // the runner's height in metres (his sprite is 40 px tall)
-const JUMP_VZ = 19.8, LAUNCH_VZ = 2;   // peak about 20 m (1.6 x CHAR_H), 4 s in the air
+const JUMP_VZ = 15.65, LAUNCH_VZ = 2;  // peak 1 x CHAR_H (12.5 m), about 3.2 s in the air
 const VINE_L = 4, VINE_Z = 8, HAND = 1.8, GRAB_RANGE = 3, GRAB_OMEGA = 1.5;
 const PLAYER_HALF = 0.8, INVULN = 1, MAX_HEALTH = 100, CHECK_GAP = 300;
 const JAG_SPEED = 14, BIRD_SPEED = 12;
@@ -214,7 +214,9 @@ class Game {
       this.z += this.vz * dt;
       if (this.z <= 0) { this.z = 0; this.vz = 0; this.vu = RUN; }
     } else if (pressed.has("jump")) {
+      // lift off within this step, so the water check sees the runner in the air
       this.vz = JUMP_VZ;
+      this.z += this.vz * dt;
     }
 
     this.checkHazards();
@@ -478,7 +480,7 @@ function drawRunner(g) {
   const [x, y] = project(0, 0, g.z);
   const sc = 1 + Math.min(1, g.z * 0.04);   // bigger as the jump brings him closer to the viewer
   const P = (dx, dy) => [x + dx * sc, y + dy * sc];
-  const phase = g.D * 1.8;
+  const phase = g.D * 2.7;
   const skin = "rgb(214,150,100)", cloth = "rgb(150,100,50)";
   const onVine = !!g.vine;
   const airborne = g.z > 0.05 || onVine;
